@@ -45,3 +45,15 @@ npm start
 ## 来源
 
 本项目基于 [LilGree Agent Electron](https://github.com/lilgree548-cyber/lilgree-agent-electron/tree/07563bd) 精修，沿用 [MIT 许可证](LICENSE)。界面采用 [Lucide 图标](src/renderer/lucide-license.txt)。ChatGPT 为项目版本标识。本项目独立开发，与 OpenAI 无官方隶属关系，不附带 ChatGPT 订阅、API 密钥或保证可用的免费额度。
+
+## 界面回归测试
+
+安装 Python Playwright 后可运行以下命令。脚本使用临时浏览器配置与本地 HTTP 服务，模拟模型响应，不需要密钥，不读取个人对话。
+
+```sh
+python3 -m pip install playwright==1.56.0
+python3 -m playwright install chromium
+python3 scripts/check-ui.py
+```
+
+测试覆盖上传并裁剪头像、助手间草稿隔离、中文输入法回车、计算器、Markdown 导出、账号切换、历史搜索、删除确认、移动端导航、自定义服务流式回复和记忆传递。

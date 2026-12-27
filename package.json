@@ -78,5 +78,15 @@
   "repository": {
     "type": "git",
     "url": "https://github.com/lilgree548-cyber/lilgree-agent-electron-ChatGPT.git"
+  },
+  "overrides": {
+    "app-builder-lib": {
+      "semver": "7.8.6",
+      "minimatch": "11.0.28"
+    },
+    "@electron/universal": {
+      "minimatch": "11.0.28"
+    },
+    "tar": "8.2.2"
   }
 }
