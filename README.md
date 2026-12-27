@@ -2,7 +2,7 @@
 
 一个中文多模型工作台。把写作、编程、研究和生活助手分组，各自保留模型、指令、记忆与对话。既可使用第三方模型，也能连接本机 Ollama。
 
-[下载桌面版](https://github.com/lilgree548-cyber/lilgree-agent-electron-ChatGPT/releases/latest) · [深色界面](screenshots/night.png) · [手机界面](screenshots/mobile.png) · [安装与验证](RELEASE.md)
+[在线使用网页版](https://lilgree-agent.lilgree.chatgpt.site) · [下载桌面版](https://github.com/lilgree548-cyber/lilgree-agent-electron-ChatGPT/releases/latest) · [深色界面](screenshots/night.png) · [手机界面](screenshots/mobile.png) · [安装与验证](RELEASE.md)
 
 ![LilGree 主界面](screenshots/home.png)
 
