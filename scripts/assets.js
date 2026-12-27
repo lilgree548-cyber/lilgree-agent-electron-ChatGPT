@@ -1,7 +1,7 @@
 'use strict';
 const fs = require('node:fs');
 const icons = {};
-for (const id of ('panel-left search square-pen folder-plus plus arrow-up-right monitor-down settings-2 history share moon sun file-text image brain square arrow-up x chevron-down chevron-right chevron-up sparkles code-xml notebook-pen feather languages coffee compass book-open laptop pin pin-off ellipsis pen-line trash-2 message-square copy rotate-ccw lightbulb list-checks files boxes user-round folder circle-check check arrow-left hard-drive cloud circle-help cable users-round messages-square pen-tool user-round-plus download grip-vertical').split(' ')) {
+for (const id of ('panel-left search square-pen plus arrow-up-right monitor-down settings-2 history share moon sun file-text image brain square arrow-up x chevron-down chevron-right chevron-up sparkles code-xml notebook-pen feather languages coffee compass book-open laptop pin pin-off ellipsis pen-line trash-2 message-square copy rotate-ccw lightbulb list-checks files boxes user-round folder circle-check check arrow-left hard-drive cloud circle-help cable users-round messages-square pen-tool user-round-plus download grip-vertical').split(' ')) {
   const raw = fs.readFileSync('node_modules/lucide-static/icons/' + id + '.svg','utf8');
   icons[id] = raw.split(/<svg[^>]*>/)[1].split('</svg>')[0].replace(/\s+/g,' ').trim();
 }

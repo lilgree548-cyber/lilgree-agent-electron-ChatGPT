@@ -1005,7 +1005,7 @@ function toggleSide(open) {
 }
 $('#expand').onclick=()=>toggleSide(true);
 $('#veil').onclick=$('#fold').onclick=()=>toggleSide(false);
-$('#phoneNew').onclick=$('#newChat').onclick=()=>newConversation();
+$('#phoneNew').onclick=newConversation;
 $('#agentTitle').onclick=()=>conv()?.room?roomEditor(conv()):agentModal(agent());
 $('#input').oninput=resizeInput;
 $('#memoryBtn').onclick=()=>{

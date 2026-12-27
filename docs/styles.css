@@ -249,16 +249,29 @@ button:focus-visible,a:focus-visible{outline:2px solid var(--accent)!important;o
 .brand,.search,.shelf,.group-head,.profile,.conv,.agent,#topbar,.reply-tools{display:flex;align-items:center}
 .brand{height:78px;gap:9px;font:700 23px/1 Arial,sans-serif;letter-spacing:-1px;padding-left:6px}
 #fold{margin-left:auto;color:var(--muted)}
-#sidebar #newChat,.search{width:100%;padding:0 13px;height:41px;flex:none;border-radius:11px;gap:10px;justify-content:flex-start}
-#sidebar #newChat{color:var(--bg);background:var(--text);box-shadow:0 2px 4px #20180012}
-#sidebar #newChat:hover{opacity:.88}
+.search{width:100%;padding:0 13px;height:41px;flex:none;border-radius:11px;gap:10px;justify-content:flex-start}
+.create-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;flex:none}
+#sidebar .create-actions button{
+  flex-direction:column;gap:6px;min-height:80px;padding:8px 2px;border-radius:14px;
+  font-size:.875rem;font-weight:650;line-height:1.4;white-space:nowrap;
+  background:var(--card);border:1px solid var(--border);
+  box-shadow:0 2px 3px #20180008,0 4px 10px #20180004
+}
+#sidebar .create-actions button:hover{
+  border-color:color-mix(in srgb,var(--accent) 50%,transparent);
+  box-shadow:0 3px 10px #20180012;transform:translateY(-1px)
+}
+#sidebar .create-actions button:active{transform:scale(.97)}
+@media(max-height:720px){
+  #sidebar .create-actions button{min-height:54px;flex-direction:row;gap:4px}
+  .create-actions svg{width:24px;height:24px}
+}
 kbd{margin-left:auto;font:500 11px/1.3 inherit;font-family:inherit;font-size:11px;opacity:.72;white-space:nowrap}
 .search{margin-top:8px;color:var(--muted);background:var(--hover)}
 .search:focus-within{box-shadow:inset 0 0 0 1px var(--accent)}
 #search{background:none;box-shadow:none;border:none;padding:0;width:100%;min-width:0;font-size:13px}
 .search:has(input:not(:placeholder-shown)) kbd{display:none}
-.shelf{font-size:14px;font-weight:650;padding:19px 0 6px 8px;gap:2px}
-#sidebar .shelf button{padding:6px;color:var(--muted)}
+.shelf{font-size:14px;font-weight:650;padding:19px 0 10px 8px}
 #tree{min-height:0;flex:1;overflow:auto;scrollbar-width:thin;margin:0 -6px;padding:0 6px 10px}
 .group{border-top:1px solid var(--border);padding:7px 0 9px}
 .group-head{font-size:12px;color:var(--muted)}
@@ -445,7 +458,7 @@ footer{padding:6px 18px 17px;text-align:center;color:var(--muted);font-size:11.5
 @media(max-height:720px){
   #sidebar{overflow-y:auto}
   #tree{min-height:162px}
-  #sidebar #newRoom,#sidebar #newChat,.search{height:35px}
+  #sidebar #newRoom,.search{height:35px}
   .brand{flex:none;height:54px}
 }
 @media(max-width:600px){

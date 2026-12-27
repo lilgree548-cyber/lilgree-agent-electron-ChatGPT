@@ -74,7 +74,7 @@
     "test": "node --test",
     "build:web": "node scripts/build-web.js"
   },
-  "version": "0.5.0",
+  "version": "0.5.1",
   "repository": {
     "type": "git",
     "url": "https://github.com/lilgree548-cyber/lilgree-agent-electron-ChatGPT.git"

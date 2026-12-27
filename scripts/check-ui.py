@@ -60,7 +60,10 @@ def check(browser):
     with page.expect_download() as download:
         click("#exportBtn")
     assert "60" in download.value.path().read_text(encoding="utf-8")
-    click("#newChat")
+    expect(find("#sidebar #newChat")).to_have_count(0)
+    click(".agent.active .more")
+    click(".option:first-child")
+    expect(find("#greeting")).to_be_visible()
     click("#historyBtn")
     page.fill("#historySearch", "60")
     click("#history .pick")
@@ -84,6 +87,11 @@ def check(browser):
     click('[data-v="dark"]')
     click("#setCancel")
     expect(find("body.dark")).to_have_count(0)
+    for name in ("新建分组", "新建 Agent"):
+        action = page.get_by_role("button", name=name, exact=True)
+        expect(action).to_be_visible()
+        assert action.bounding_box()["height"] >= 48
+        expect(action.locator("svg")).to_have_count(1)
     click("#newGroupBtn")
     page.fill("#pmInput", "测试分组")
     click("#pmOk")
