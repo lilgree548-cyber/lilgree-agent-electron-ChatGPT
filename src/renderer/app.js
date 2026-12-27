@@ -62,7 +62,7 @@ let pendingAttachments = [];
 const ATT = window.LilGreeAttachments;
 
 const agent = () => state.agents.find(a => a.id === state.activeAgentId) || state.agents[0];
-const conv = () => state.conversations.find(c => c.id === state.activeConvId && c.agentId === agent().id) || null;
+const conv = () => state.conversations.find(c => c.id === state.activeConvId && (c.room || c.agentId === agent().id)) || null;
 async function save() { try { await window.api.saveState(state); } catch { toast("存储空间不足或无法写入，最新修改未保存。请先导出对话。"); } }
 function toast(msg) { const el = $('#toast'); el.textContent = msg; el.hidden = false; setTimeout(() => el.hidden = true, 2600); }
 
@@ -107,25 +107,34 @@ function agentOptions(a) {
     }],
     ['trash-2','删除助手和全部对话',()=>{
       if(state.agents.length===1) return toast('至少保留一个 Agent');
-      if(state.conversations.some(c=>c.agentId===a.id&&c.id===streaming?.convId))return toast('请先停止生成');
+      if(streaming?.roomRun?.team.some(x=>x.id===a.id)||state.conversations.some(c=>c.agentId===a.id&&c.id===streaming?.convId))return toast('请先停止生成');
       confirmDelete(a.name,()=>{
         state.agents=state.agents.filter(x=>x!==a);
         state.conversations=state.conversations.filter(c=>c.agentId!==a.id);
-        if(state.activeAgentId===a.id)selectChat(state.agents[0],null);
-        else { save();renderTree(); }
+        for(const c of state.conversations.filter(x=>x.room)){
+          c.room.ids=c.room.ids.filter(id=>id!==a.id);
+          if(c.room.lead===a.id)c.room.lead=c.room.ids[0];
+        }
+        if(state.activeAgentId===a.id){
+          state.activeAgentId=state.agents[0].id;
+          if(!conv()?.room)state.activeConvId=null;
+        }
+        save();renderAll();
       });
     }]
   ]);
 }
 function conversationRow(c,container,withAgent=false) {
-  const a=state.agents.find(x=>x.id===c.agentId);
+  const a=c.room?agent():state.agents.find(x=>x.id===c.agentId);
   if(!a)return;
   const el=document.createElement('div');
   el.className='conv'+(c.id===state.activeConvId?' active':'');
-  el.innerHTML='<button class="pick">'+(withAgent?agentAvatarHtml(a):icon('message-square',14))+'<span>'+esc(c.title)+'</span>'+(withAgent?'<small>'+esc(a.name)+'</small>':'')+'</button><button class="more" aria-label="管理对话" data-tip="重命名或删除对话">'+icon('ellipsis',16)+'</button>';
+  const badge=c.room?icon(roomIcon(c.room.mode),17):withAgent?agentAvatarHtml(a):icon('message-square',14);
+  el.innerHTML='<button class="pick">'+badge+'<span>'+esc(c.title)+'</span>'+(withAgent?'<small>'+esc(c.room?Collab.describe(c.room.mode):a.name)+'</small>':'')+'</button><button class="more" aria-label="管理对话" data-tip="重命名或删除对话">'+icon('ellipsis',16)+'</button>';
   el.firstChild.onclick=()=>{closeModal();selectChat(a,c);};
   el.lastChild.onclick=()=>menu(c.title,[
-    ['pen-line','重命名对话',()=>promptModal('重命名对话',c.title,v=>{c.title=v;save();renderTop();renderTree();})],
+    ...(c.room?[['users-round','管理群聊',()=>roomEditor(c)]]:[]),
+    ['pen-line','重命名对话',()=>promptModal('重命名对话',c.title,v=>{c.title=v;c.autoTitle=false;save();renderTop();renderTree();})],
     ['trash-2','删除对话',()=>{
       if(streaming?.convId===c.id)return toast('请先停止生成');
       confirmDelete(c.title,()=>{
@@ -143,6 +152,7 @@ function matches(c,q) {
 function renderTree() {
   const q=$('#search').value.trim().toLowerCase();
   const tree=$('#tree');tree.replaceChildren();
+  listRooms(q);
   const pinned=state.agents.filter(a=>a.pinned).sort((a,b)=>b.pinnedAt-a.pinnedAt);
   for(const g of [{name:'置顶'},...state.groups]){
     const agents=g.id?state.agents.filter(a=>a.groupId===g.id&&!a.pinned):pinned;
@@ -170,7 +180,7 @@ function renderTree() {
     if(!visible.length)section.insertAdjacentHTML('beforeend','<div class="note">'+(state.agents.some(a=>a.groupId===g.id)?'本组助手已置顶':'暂无助手')+'</div>');
     for(const a of visible) {
       const row=document.createElement('div');
-      const active=a.id===state.activeAgentId;
+      const active=!conv()?.room&&a.id===state.activeAgentId;
       row.className='agent'+(active?' active':'');
       row.innerHTML='<button class="pick" data-tip="'+esc(a.name+' · '+a.model)+'">'+agentAvatarHtml(a)+'<span>'+esc(a.name)+'</span></button><button class="more" aria-label="管理 '+esc(a.name)+'" data-tip="置顶、编辑或删除助手">'+icon('ellipsis')+'</button>';
       const chats=state.conversations.filter(c=>c.agentId===a.id);
@@ -180,7 +190,7 @@ function renderTree() {
       if(active||q) for(const c of chats.filter(c=>!q||matches(c,q)).slice(0,q?50:4))conversationRow(c,section);
     }
   }
-  if(!tree.childElementCount)tree.innerHTML='<div class="note">没有找到匹配的助手或对话</div>';
+  if(!tree.childElementCount&&$('#roomList').hidden)tree.innerHTML='<div class="note">没有找到匹配的助手或对话</div>';
 }
 const prompts=[
   ['feather','帮我写作','#cf662b','请帮我写一篇短文。先问我主题、目标读者和想传达的观点。'],
@@ -192,9 +202,14 @@ const prompts=[
 ];
 function renderTop(){
   const a=agent(), c=conv();
+  roomProgress();
+  $('#area').classList.toggle('home',!c?.messages.length);
+  $('#exportBtn').hidden=!c?.messages.length;
+  $('#memoryBtn').hidden=!!c?.room;
+  if(c?.room)return renderRoom(c);
+  $('#agentTitle').dataset.tip='编辑当前 Agent 的指令、记忆和模型';
   $('#agentTitle').innerHTML=agentAvatarHtml(a)+'<span>'+esc(a.name)+'</span>'+icon('chevron-down',15);
   $('#chatTitle').textContent=c?c.title:'';
-  $('#exportBtn').hidden=!c?.messages.length;
   $('#input').placeholder='给'+a.name+'发送消息，或拖入文件…';
   $('#memoryBtn').classList.toggle('enabled',!!a.memory);
   const p=presets.find(p=>p.id===a.providerId);
@@ -203,7 +218,6 @@ function renderTop(){
   $('#modelPickerBtn').dataset.tip='切换模型或配置 API · '+a.model;
   $('#footnote').textContent=free?'消息和文本附件会发送至 Pollinations，失败时尝试 LLM7。请勿提交敏感信息。':
     p?.id==='demo'?'离线演示仅用于体验工具和界面，不连接语言模型。':'当前模型 · '+a.model+'　请核实重要信息。';
-  $('#area').classList.toggle('home',!c?.messages.length);
   if(c?.messages.length)return;
   $('#greeting').textContent=a.kind==='sparkles'?'你好，今天想做点什么？':'你好，我是'+a.name;
   const indexes=({ 'code-xml':[3,1,2,5], feather:[0,4,1,2], 'book-open':[2,1,4,5], languages:[4,0,2,1],coffee:[5,1,0,4] })[a.kind] || [0,1,2,3];
@@ -237,14 +251,20 @@ function renderMessages() {
         ? '<img src="' + x.dataUrl + '" alt="' + esc(x.name) + '">'
         : '<span class="file-tag">' + (x.kind === 'pdf' ? '📕' : '📄') + ' ' + esc(x.name) +
           ' <small>' + ATT.fmtSize(x.size || 0) + '</small></span>').join('');
-      box.appendChild(bubbleEl(m.role,
-        (atts ? '<div class="msg-atts">' + atts + '</div>' : '') + md(m.content), a));
+      const html=(atts?'<div class="msg-atts">'+atts+'</div>':'')+md(m.content);
+      box.appendChild(m.speaker?roomBubble(m,html):bubbleEl(m.role,html,a));
     }
     if(m.role==='assistant'){
       const actions=document.createElement('div');actions.className='reply-tools';
       actions.innerHTML='<button data-tip="复制回答" aria-label="复制回答">'+icon('copy',15)+'</button>';
       actions.firstChild.onclick=async()=>{try{await navigator.clipboard.writeText(m.content);toast('回答已复制');}catch{toast('无法访问剪贴板');}};
-      if(m.usage?.total_tokens&&a.providerId!=='demo')actions.insertAdjacentHTML('beforeend','<small>'+esc(m.usage.total_tokens)+' tokens</small>');
+      if(m.final&&!m.failed){
+        const download=document.createElement('button');
+        download.innerHTML=icon('download',15)+'保存成稿';
+        download.onclick=()=>window.api.exportFile('LilGree-作品.md',m.content);
+        actions.append(download);
+      }
+      if(m.usage?.total_tokens&&(m.speaker||a).providerId!=='demo')actions.insertAdjacentHTML('beforeend','<small>'+esc(m.usage.total_tokens)+' tokens</small>');
       if(m.failed&&c.messages.at(-1)===m){
         const retry=document.createElement('button');retry.textContent='重新编辑';
         retry.onclick=()=>{
@@ -479,6 +499,7 @@ async function addFiles(fileList) {
 async function send() {
   const text = $('#input').value.trim();
   if ((!text && !pendingAttachments.length) || streaming) return;
+  if(conv()?.room)return startRoom(conv(),text);
   if(agent().providerId==='pollinations'&&pendingAttachments.some(x=>x.kind==='image'))return toast('免费通道只接收文本，请先切换到支持图片的模型');
   const attachments = pendingAttachments; pendingAttachments = []; renderAttachChips();
   $('#input').value = ''; resizeInput();
@@ -509,8 +530,9 @@ function finishStream(finalText, usage, failed=false) {
   if (!streaming) return;
   const c = state.conversations.find(x => x.id === streaming.convId);
   if(!finalText){failed=true;finalText='模型没有返回文本，请检查配置或切换服务。';}
-  if (c) c.messages.push({ role: 'assistant', content: finalText, failed, usage: usage || undefined });
   if(pendingApproval)closeModal();
+  if(streaming.roomRun)return finishTurn(streaming,finalText,usage,failed);
+  if (c) c.messages.push({ role: 'assistant', content: finalText, failed, usage: usage || undefined });
   streaming = null; $('#sendBtn').hidden = false; $('#stopBtn').hidden = true;
   save(); renderAll();
 }
@@ -728,6 +750,7 @@ function agentAvatarPicker() {
 
 /* ---------- API / model selection: single entry -> type -> vendor -> model+key ---------- */
 async function apiModal(view, presetId) {
+  if(streaming?.roomRun)return toast('请等待本轮协作结束后更改服务配置');
   keysInfo = await window.api.getKeys();
   const badge=p=>'<span class="vendor-badge" style="--vc:'+esc(p.color)+'">'+icon(({demo:'laptop',ollama:'hard-drive',custom:'cable',pollinations:'sparkles'})[p.id]||'cloud',17)+'</span>';
   if(view!=='detail'){
@@ -952,7 +975,14 @@ document.addEventListener('dragleave', () => { if (--dragDepth <= 0) { dragDepth
 document.addEventListener('dragover', e => e.preventDefault());
 document.addEventListener('drop', e => { e.preventDefault(); dragDepth = 0; $('#dropOverlay').hidden = true;
   if (e.dataTransfer.files.length) addFiles(e.dataTransfer.files); });
-$('#stopBtn').onclick = () => { if (streaming) window.api.stopChat(streaming.runId); };
+$('#stopBtn').onclick=()=>{
+  if(!streaming)return;
+  const current=streaming;
+  if(current.roomRun)current.roomRun.stopped=true;
+  window.api.stopChat(current.runId);
+  if(current.roomRun&&streaming===current)finishStream((current.text?current.text+'\n':'')+'已停止生成',null,true);
+};
+$('#newRoom').onclick=()=>roomEditor();
 $('#input').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode!==229) { e.preventDefault(); send(); } });
 $('#newAgentBtn').onclick = () => agentModal(null);
 $('#newGroupBtn').onclick = () => promptModal('新建分组', '新分组', v => { state.groups.push({ id: uid(), name: v }); save(); renderTree(); });
@@ -960,11 +990,11 @@ $('#settingsBtn').onclick = settingsModal;
 $('#themeBtn').onclick=()=>{state.ui.themeMode=state.theme==='light'?'dark':'light';applyUi();save();};
 $('#accountBtn').onclick = accountModal;
 $('#search').addEventListener('input', renderTree);
-$('#modelPickerBtn').onclick = () => apiModal('types');
+$('#modelPickerBtn').onclick = () => conv()?.room?roomEditor(conv()):apiModal('types');
 $('#exportBtn').onclick = async () => {
   const c = conv(); if (!c) return toast('当前没有对话');
   const mdText = '# ' + c.title + '\n\n' + c.messages.map(m =>
-    (m.role === 'user' ? '**🧑 我**' : m.role === 'assistant' ? '**' + agent().emoji + ' ' + agent().name + '**' : '> ' + m.content) +
+    (m.role === 'user' ? '**🧑 我**' : m.role === 'assistant' ? '**' + (m.speaker?m.speaker.name+' · '+m.stage+' · '+m.speaker.model:agent().name) + '**' : '> ' + m.content) +
     (m.role === 'tool-note' ? '' : '\n\n' + m.content)).join('\n\n---\n\n');
   const p = await window.api.exportFile(c.title.replace(/[\\/:*?"<>|]/g, '_') + '.md', mdText);
   if (p) toast('已导出到 ' + p);
@@ -976,7 +1006,7 @@ function toggleSide(open) {
 $('#expand').onclick=()=>toggleSide(true);
 $('#veil').onclick=$('#fold').onclick=()=>toggleSide(false);
 $('#phoneNew').onclick=$('#newChat').onclick=()=>newConversation();
-$('#agentTitle').onclick=()=>agentModal(agent());
+$('#agentTitle').onclick=()=>conv()?.room?roomEditor(conv()):agentModal(agent());
 $('#input').oninput=resizeInput;
 $('#memoryBtn').onclick=()=>{
   const a=agent();

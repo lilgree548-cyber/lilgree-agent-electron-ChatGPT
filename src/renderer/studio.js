@@ -10,7 +10,7 @@ for (const el of document.querySelectorAll('[data-key]')) {
   el.textContent = (/Mac/.test(navigator.platform) ? '⌘ ' : 'Ctrl ')+el.dataset.key;
 }
 const repo = 'https://github.com/lilgree548-cyber/lilgree-agent-electron-ChatGPT';
-const downloadRoot = repo + '/releases/download/v0.4.0/LilGree-Agent-ChatGPT-0.4.0-';
+const downloadRoot = repo + '/releases/download/v0.5.0/LilGree-Agent-ChatGPT-0.5.0-';
 document.querySelector('#downloadMenu').innerHTML = [
   ['macOS', 'Apple 芯片 · arm64', downloadRoot+'macOS-arm64.dmg'],
   ['macOS', 'Intel · x64', downloadRoot+'macOS-x64.dmg'],

@@ -66,7 +66,7 @@
   "main": "src/main.js",
   "name": "lilgree-agent-electron-chatgpt",
   "scripts": {
-    "check": "node --check src/main.js && node --check src/preload.js && node --check src/renderer/app.js && node --check src/lib/harness.js && node --check src/lib/providers.js && node --check src/lib/tools.js && node --check src/lib/accounts.js && node --check src/lib/attachments.js && node --check src/web/api.js && node --check scripts/build-web.js && node --check src/renderer/studio.js",
+    "check": "node --check src/main.js && node --check src/preload.js && node --check src/renderer/app.js && node --check src/lib/harness.js && node --check src/lib/providers.js && node --check src/lib/tools.js && node --check src/lib/accounts.js && node --check src/lib/attachments.js && node --check src/web/api.js && node --check scripts/build-web.js && node --check src/renderer/studio.js && node --check src/renderer/rooms.js && node --check src/renderer/collab.js",
     "dist:mac": "electron-builder --mac dmg --arm64 --x64 --publish never",
     "dist:win": "electron-builder --win nsis --x64 --publish never",
     "icon": "python3 scripts/make-icon.py",
@@ -74,7 +74,7 @@
     "test": "node --test",
     "build:web": "node scripts/build-web.js"
   },
-  "version": "0.4.0",
+  "version": "0.5.0",
   "repository": {
     "type": "git",
     "url": "https://github.com/lilgree548-cyber/lilgree-agent-electron-ChatGPT.git"

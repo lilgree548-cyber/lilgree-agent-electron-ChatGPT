@@ -260,7 +260,7 @@ test('both static distributions match the app and include every script',()=>{
   for(const dest of ['docs','web']){
     const html=fs.readFileSync(dest+'/index.html','utf8');
     for(const [,script] of html.matchAll(/<script src="([^"]+)"/g))assert.ok(fs.existsSync(dest+'/'+script));
-    for(const f of ['app.js','studio.js','icons.js','styles.css','mark.svg'])
+    for(const f of ['app.js','collab.js','rooms.js','studio.js','icons.js','styles.css','mark.svg'])
       assert.equal(fs.readFileSync(dest+'/'+f,'utf8'),fs.readFileSync('src/renderer/'+f,'utf8'));
     assert.ok(html.includes('Content-Security-Policy'));
   }

@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src https: http://localhost:* http://127.0.0.1:*"><meta name="description"  content="LilGree Agent 网页版 — 免下载、免 Key 直接用，支持文件上传，多模型 AI Agent">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src https: http://localhost:* http://127.0.0.1:*"><meta name="description"  content="LilGree Agent 网页版 — 多模型助手、群聊讨论、共同创作与文件上传">
 <title>LilGree Agent ChatGPT</title>
 <link rel="icon" href="mark.svg">
 <link rel="stylesheet" href="styles.css">
@@ -13,7 +13,9 @@
   <aside id="sidebar">
     <div class="brand"><img src="mark.svg" width="33" alt="">LilGree<button id="fold" data-icon="panel-left" data-tip="收起侧边栏"></button></div>
     <button id="newChat" data-tip="与当前 Agent 开始新对话"><i data-icon="square-pen"></i>新对话<kbd data-key="N"></kbd></button>
+    <button id="newRoom" data-tip="邀请多个 Agent 讨论问题或一起创作"><i data-icon="users-round"></i>新建群聊<span class="sp"></span><i data-icon="plus"></i></button>
     <label class="search"><i data-icon="search"></i><input id="search" aria-label="搜索" type="search" placeholder="搜索助手和对话"><kbd data-key="K"></kbd></label>
+    <nav id="roomList" aria-label="群聊" hidden></nav>
     <div class="shelf">我的 Agent<span class="sp"></span>
       <button id="newGroupBtn" data-icon="folder-plus" data-tip="新建分组"></button>
       <button id="newAgentBtn" data-icon="plus" data-tip="新建 Agent"></button>
@@ -45,6 +47,7 @@
       </section>
       <section id="messages" aria-label="对话" role="log"></section>
       <div id="composer">
+        <div id="roomProgress" role="status" hidden></div>
         <div class="composer-box" id="composerBox">
           <div id="attachChips" hidden></div>
           <textarea id="input" aria-label="消息" data-tip="Enter 发送，Shift + Enter 换行。可拖入或粘贴图片和文件" rows="2" placeholder="输入你的问题，或拖入文件…"></textarea>
@@ -85,6 +88,8 @@
 <script src="api.js"></script>
 <script src="icons.js"></script>
 <script src="studio.js"></script>
+<script src="collab.js"></script>
+<script src="rooms.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

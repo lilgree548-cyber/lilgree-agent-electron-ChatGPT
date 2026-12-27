@@ -1,5 +1,6 @@
 """Optional browser regression checks. All provider requests are local fixtures."""
 import os
+import json
 from pathlib import Path
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from threading import Thread
@@ -131,6 +132,63 @@ def check(browser):
     click("#phoneNew")
     expect(find("#greeting")).to_be_visible()
     assert page.evaluate("document.documentElement.scrollWidth<=innerWidth")
+    # A mobile room with two distinct providers and a designated editor.
+    turns = []
+
+    def respond(route):
+        turns.append(route.request.post_data_json)
+        reply = {"choices": [{"delta": {"content": f"Contribution-{len(turns)}"}}]}
+        route.fulfill(status=200, content_type="text/event-stream",
+                      body="data: " + json.dumps(reply) + "\n\ndata: [DONE]\n\n")
+
+    page.route("https://**/*", respond)
+    click("#expand")
+    click("#newRoom")
+    expect(find("#roomSave")).to_be_disabled()
+    click("[data-mode=create]")
+    find("[data-member]").nth(1).click()
+    page.select_option("#lead", index=1)
+    page.fill("#roomTitle", "Bookshop")
+    click("#roomSave")
+    page.fill("#input", "Opening event")
+    click("#sendBtn")
+    expect(find(".work")).to_contain_text("Contribution-3")
+    expect(find(".authored")).to_have_count(3)
+    assert [t["model"] for t in turns] == ["Test", "openai-fast", "openai-fast"]
+    assert "Test preference" not in str(turns)
+    assert "test reply" not in str(turns)
+    assert "Contribution-1" in str(turns[1])
+    assert all(x in str(turns[2]) for x in ("Contribution-1", "Contribution-2", "主笔"))
+    with page.expect_download() as file:
+        find(".work + .reply-tools button").last.click()
+    assert file.value.path().read_text(encoding="utf-8-sig") == "Contribution-3"
+    page.reload()
+    expect(find(".work")).to_contain_text("Contribution-3")
+    click("#agentTitle")
+    click("[data-mode=discuss]")
+    page.select_option("#rounds", "2")
+    find("#allowMemory").check()
+    click("#roomSave")
+    page.fill("#input", "Review")
+    click("#sendBtn")
+    expect(find(".authored").last).to_contain_text("Contribution-7")
+    assert "Test preference" in str(turns[3])
+    assert "Test preference" not in str(turns[4])
+    assert "Contribution-5" in str(turns[5])
+    assert page.evaluate("document.documentElement.scrollWidth<=innerWidth")
+
+    # Stop during a pending request, verify no further turns are queued.
+    page.evaluate("""() => {
+      window.calls = [];
+      window.api.runChat = req => { window.calls.push(req.runId); return Promise.resolve(); };
+    }""")
+    page.fill("#input", "Stop now")
+    click("#sendBtn")
+    expect(find("#roomProgress")).to_be_visible()
+    click("#stopBtn")
+    expect(find("#roomProgress")).to_be_hidden()
+    expect(find(".authored").last).to_contain_text("已停止生成")
+    assert page.evaluate("window.calls.length") == 1
     assert not errors, errors
 
 
