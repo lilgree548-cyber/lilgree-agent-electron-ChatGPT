@@ -4,7 +4,7 @@ import math, os, struct, zlib
 
 S = 1024
 K = S / 512  # scale factor vs original 512 design
-top, mid, bot = (10, 132, 255), (94, 92, 230), (191, 90, 242)
+top, mid, bot = (255, 143, 77), (239, 98, 42), (213, 65, 20)
 rows = []
 cx = cy = S / 2
 for y in range(S):
@@ -22,18 +22,10 @@ for y in range(S):
         a = 0 if (x < m or x >= S - m or y < m or y >= S - m or dx * dx + dy * dy > r * r) else 255
         col = base
         d = math.hypot(x - cx, y - cy)
-        if abs(d - 165*K) < 7*K or abs(d - 128*K) < 5*K:      # orbit rings
-            col = (255, 255, 255)
-        for ang in (25, 145, 265):                     # satellite dots
-            sx, sy = cx + 165*K * math.cos(math.radians(ang)), cy + 165*K * math.sin(math.radians(ang))
-            if math.hypot(x - sx, y - sy) < 20*K:
-                col = (255, 255, 255)
-        if d < 62*K and not (x > cx + 18*K and abs(y - cy) < 14*K and x < cx + 70*K):  # core disc w/ G notch
-            col = (255, 255, 255)
-        if d < 40*K:
-            col = base
-        if cx < x < cx + 66*K and abs(y - cy) < 13*K and d >= 40*K:  # G bar
-            col = (255, 255, 255)
+        theta = (math.atan2(y-cy, x-cx)+math.pi/12) % (math.pi/6) - math.pi/12
+        near = max(65*K, min(177*K, d*math.cos(theta)))
+        if math.hypot(d*math.cos(theta)-near,d*math.sin(theta))<24*K:
+            col=(255,253,246)
         row += bytes((*col, a))
     rows.append(bytes(row))
 

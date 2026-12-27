@@ -8,13 +8,17 @@ const { runAgent } = require('./lib/harness');
 const accountsLib = require('./lib/accounts');
 
 let win = null;
-const dataFile = () => path.join(app.getPath('userData'), 'data.json');
-const keysFile = () => path.join(app.getPath('userData'), 'keys.json');
+const profileDir=()=> {
+  const id=loadAccounts().currentUserId;
+  return path.join(app.getPath('userData'),'profiles',/^u_[a-f0-9]+$/.test(id)?id:'guest');
+};
+const dataFile = () => path.join(profileDir(), 'data.json');
+const keysFile = () => path.join(profileDir(), 'keys.json');
 const accountsFile = () => path.join(app.getPath('userData'), 'accounts.json');
-const workspaceDir = () => { const d = path.join(app.getPath('userData'), 'workspace'); fs.mkdirSync(d, { recursive: true }); return d; };
+const workspaceDir = () => { const d = path.join(profileDir(), 'workspace'); fs.mkdirSync(d, { recursive: true }); return d; };
 
 function readJson(file, fallback) { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return fallback; } }
-function writeJson(file, obj) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify(obj, null, 2)); }
+function writeJson(file, obj) { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file+'.tmp', JSON.stringify(obj),{mode:0o600}); fs.renameSync(file+'.tmp',file); }
 
 /* API keys: encrypted with OS keychain via safeStorage when available.
    Fallback (some Linux setups without a keyring) stores base64 and is flagged in UI. */
@@ -29,6 +33,7 @@ function loadKeys() {
 }
 function saveKeys(keys) {
   const enc = safeStorage.isEncryptionAvailable();
+  if(!enc&&Object.values(keys).some(Boolean)) throw Error('密钥服务不可用');
   const raw = {};
   for (const [k, v] of Object.entries(keys)) {
     if (!v) continue;
@@ -45,19 +50,23 @@ const approvals = new Map();  // approvalId -> resolve
 function createWindow() {
   win = new BrowserWindow({
     width: 1240, height: 820, minWidth: 860, minHeight: 560,
-    title: 'LilGree Agent', backgroundColor: '#f5f5f7',
-    titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
+    title: 'LilGree Agent ChatGPT', backgroundColor: '#fffefa', autoHideMenuBar:true,
+    titleBarStyle: 'default',
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true },
   });
   win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
   if (process.env.GREE_SCREENSHOT) { // dev: capture UI screenshot then quit
     win.webContents.once('did-finish-load', () => setTimeout(async () => {
+      const ready=await win.webContents.executeJavaScript("Boolean(document.querySelector('#tree .agent') && document.querySelector('#greeting').textContent)");
+      if(!ready){app.exit(1);return;}
       const img = await win.webContents.capturePage();
       fs.writeFileSync(process.env.GREE_SCREENSHOT, img.toPNG());
       app.quit();
     }, 1500));
   }
-  win.webContents.setWindowOpenHandler(({ url }) => { shell.openExternal(url); return { action: 'deny' }; });
+  win.webContents.on('will-navigate',e=>e.preventDefault());
+  win.webContents.session.setPermissionRequestHandler((_wc,_permission,cb)=>cb(false));
+  win.webContents.setWindowOpenHandler(({ url }) => { if(/^https?:\/\//i.test(url)) shell.openExternal(url); return { action: 'deny' }; });
 }
 app.whenReady().then(createWindow);
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
@@ -113,6 +122,9 @@ ipcMain.handle('chat:run', async (e, req) => {
   const send = (type, payload) => { if (!e.sender.isDestroyed()) e.sender.send('chat:event', { runId, type, ...payload }); };
   const approve = (action) => new Promise(resolve => {
     const id = 'ap_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8);
+    if(controller.signal.aborted)return resolve(false);
+    const denied=()=>{if(approvals.delete(id))resolve(false);};
+    controller.signal.addEventListener('abort',denied,{once:true});
     approvals.set(id, resolve);
     send('approval', { approvalId: id, action });
     setTimeout(() => { if (approvals.has(id)) { approvals.delete(id); resolve(false); } }, 120000);

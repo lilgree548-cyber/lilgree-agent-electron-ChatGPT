@@ -2,39 +2,7 @@
 const fs = require('fs');
 const path = require('path');
 
-/* Safe arithmetic evaluator (recursive descent, no eval). */
-function calculate(expr) {
-  const s = String(expr).replace(/\s+/g, '');
-  if (!/^[0-9.+\-*/%^(),a-zA-Z]+$/.test(s)) throw new Error('表达式包含不支持的字符');
-  let i = 0;
-  const peek = () => s[i];
-  function parseExpr() { let v = parseTerm(); while (peek() === '+' || peek() === '-') { const op = s[i++]; const r = parseTerm(); v = op === '+' ? v + r : v - r; } return v; }
-  function parseTerm() { let v = parseFactor(); while (peek() === '*' || peek() === '/' || peek() === '%') { const op = s[i++]; const r = parseFactor(); v = op === '*' ? v * r : op === '/' ? v / r : v % r; } return v; }
-  function parseFactor() { let v = parseUnary(); while (peek() === '^') { i++; v = Math.pow(v, parseUnary()); } return v; }
-  function parseUnary() { if (peek() === '-') { i++; return -parseUnary(); } if (peek() === '+') { i++; return parseUnary(); } return parseAtom(); }
-  function parseAtom() {
-    if (peek() === '(') { i++; const v = parseExpr(); if (s[i++] !== ')') throw new Error('括号不匹配'); return v; }
-    const m = /^[0-9]*\.?[0-9]+/.exec(s.slice(i));
-    if (m) { i += m[0].length; return parseFloat(m[0]); }
-    const f = /^[a-zA-Z]+/.exec(s.slice(i));
-    if (f) {
-      const name = f[0]; i += name.length;
-      const consts = { pi: Math.PI, e: Math.E };
-      if (name in consts) return consts[name];
-      const fns = { sqrt: Math.sqrt, abs: Math.abs, sin: Math.sin, cos: Math.cos, tan: Math.tan, log: Math.log10, ln: Math.log, exp: Math.exp, floor: Math.floor, ceil: Math.ceil, round: Math.round };
-      if (!(name in fns)) throw new Error('未知函数: ' + name);
-      if (s[i++] !== '(') throw new Error(name + ' 后需要 (');
-      const v = parseExpr(); if (s[i++] !== ')') throw new Error('括号不匹配');
-      return fns[name](v);
-    }
-    throw new Error('无法解析: ' + s.slice(i));
-  }
-  const v = parseExpr();
-  if (i !== s.length) throw new Error('表达式尾部无法解析: ' + s.slice(i));
-  if (!Number.isFinite(v)) throw new Error('结果不是有限数');
-  return v;
-}
-
+const calculate=require('./calculate');
 function stripHtml(html) {
   return html.replace(/<script[\s\S]*?<\/script>/gi, ' ').replace(/<style[\s\S]*?<\/style>/gi, ' ')
     .replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<')
@@ -50,6 +18,11 @@ function createTools(ctx) {
   const scoped = (p) => {
     const abs = path.resolve(root, String(p || '.'));
     if (abs !== root && !abs.startsWith(root + path.sep)) throw new Error('路径超出工作区范围: ' + p);
+    let cursor=root;
+    for(const part of path.relative(root,abs).split(path.sep)){
+      cursor=path.join(cursor,part);
+      if(fs.lstatSync(cursor,{throwIfNoEntry:false})?.isSymbolicLink())throw Error('不允许访问符号链接');
+    }
     return abs;
   };
   return [
@@ -69,7 +42,8 @@ function createTools(ctx) {
       run: async ({ url }) => {
         const u = new URL(url);
         if (!/^https?:$/.test(u.protocol)) throw new Error('只支持 http/https');
-        const res = await (ctx.fetchImpl || fetch)(u.href, { headers: { 'user-agent': 'LilGree-Agent/0.1' }, redirect: 'follow' });
+        if(!await ctx.approve?.({title:'请求访问网址',path:u.href,preview:'只允许可信的公开网址。返回的网页文本将交给模型。'}))throw Error('用户拒绝访问网址');
+        const res = await (ctx.fetchImpl || fetch)(u.href, { headers: { 'user-agent': 'LilGree-Agent/0.1' }, redirect: 'error', signal:AbortSignal.timeout(15000) });
         if (!res.ok) throw new Error('HTTP ' + res.status);
         const text = stripHtml(await res.text());
         return text.slice(0, 8000) + (text.length > 8000 ? '\n…[已截断]' : '');
@@ -86,7 +60,10 @@ function createTools(ctx) {
     {
       name: 'file_read', description: 'Read a text file from the agent workspace (relative path, truncated)',
       parameters: { type: 'object', properties: { path: { type: 'string' } }, required: ['path'] },
-      run: async ({ path: p }) => fs.readFileSync(scoped(p), 'utf8').slice(0, 12000),
+      run: async ({ path: p }) => {
+        if(!await ctx.approve?.({title:'请求读取文件',path:p,preview:'文件内容将交给模型。'}))throw Error('用户拒绝读取文件');
+        return fs.readFileSync(scoped(p),'utf8').slice(0,12000);
+      },
     },
     {
       name: 'file_write', description: 'Write a text file in the agent workspace. Requires user approval in the UI.',
@@ -95,6 +72,7 @@ function createTools(ctx) {
         const abs = scoped(p);
         const ok = ctx.approve ? await ctx.approve({ type: 'file_write', path: p, preview: String(content).slice(0, 500) }) : false;
         if (!ok) throw new Error('用户拒绝了写入');
+        scoped(p);
         fs.mkdirSync(path.dirname(abs), { recursive: true });
         fs.writeFileSync(abs, String(content), 'utf8');
         return '已写入 ' + p + ' (' + Buffer.byteLength(String(content)) + ' bytes)';

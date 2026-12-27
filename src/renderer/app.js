@@ -34,22 +34,21 @@ function md(src) {
 const COLORS = ['#0a84ff', '#5e5ce6', '#bf5af2', '#ff375f', '#ff9f0a', '#30d158', '#64d2ff', '#ac8e68'];
 function defaultState() {
   const g1 = uid(), g2 = uid(), g3 = uid();
-  const mk = (groupId, name, emoji, color, prompt) => ({ id: uid(), groupId, name, emoji, color, systemPrompt: prompt,
-    providerId: 'demo', model: 'gree-demo-1', temperature: 0.7, toolsEnabled: true, pinned: false, pinnedAt: null });
-  const freeAgent = mk(g1, '免费助手（免Key直接用）', '🆓', COLORS[5],
-    '你是 LilGree Agent 的免费助手，走免 Key 免费通道，回答简洁准确。如果用户问起限流或想用更强模型，告诉他：免费通道两次请求需间隔约 45 秒、每天约 100 次；长期不限量可装本地 Ollama（设置里有指南和检测按钮）；想要更强模型可到设置里免费领 Gemini / Groq / OpenRouter 的 Key（无需绑卡）。');
-  freeAgent.providerId = 'pollinations'; freeAgent.model = 'openai-fast'; freeAgent.toolsEnabled = false;
-  const agents = [
-    freeAgent,
-    mk(g1, '通用助手', '🤖', COLORS[0], '你是 LilGree Agent，一个乐于助人、回答简洁准确的中文 AI 助手。需要计算、查时间、抓网页或读写工作区文件时，主动调用工具。'),
-    mk(g1, '代码专家', '💻', COLORS[1], '你是资深软件工程师。给出可运行代码、说明取舍、指出边界情况。默认中文解释，代码注释简洁。'),
-    mk(g2, '研究员', '🔬', COLORS[2], '你是严谨的研究助理。先给结论，再给依据；不确定的事明确标注；善用 web_fetch 核查来源。'),
-    mk(g3, '生活管家', '🏠', COLORS[5], '你是贴心的生活管家，帮用户规划日程、旅行、饮食与购物，语气轻松实用。'),
+  const mk=(groupId,name,kind,emoji,color,systemPrompt)=>({id:uid(),groupId,name,kind,emoji,color,systemPrompt,
+    providerId:'pollinations',model:'openai-fast',temperature:0.7,toolsEnabled:true,memory:''});
+  const agents=[
+    mk(g1,'通用助手','sparkles','✨','#df5e2c','你是 LilGree。请给出简明、准确、可操作的中文回答。'),
+    mk(g1,'写作助手','feather','🪶','#8660ca','你是中文编辑，保留作者的语气，删去赘词，给出可直接使用的文稿。'),
+    mk(g1,'编程助手','code-xml','💻','#426ac6','你是软件工程师。给出可运行的代码、测试和取舍。'),
+    mk(g2,'研究助理','book-open','📚','#22826c','你是严谨的研究助理。分清事实与推测，不要捏造引文。'),
+    mk(g2,'翻译助手','languages','🌐','#3b87b7','请准确翻译并标出需要确认的术语。'),
+    mk(g3,'生活管家','coffee','☕','#bd8028','你擅长安排日程、饮食与旅行。给出可执行的清单。')
   ];
+  agents[0].pinned=true; agents[0].pinnedAt=Date.now();
   return { theme: 'light',
-    ui: { accent: '#0a84ff', fontSize: 14, sidebarWidth: 296, compact: false,
+    ui: { accent: '#e9602d', fontSize: 14, sidebarWidth: 268, compact: false,
       bubbleStyle: 'rounded', wallpaper: 'none', themeMode: 'auto' },
-    groups: [{ id: g1, name: '工作' }, { id: g2, name: '学习' }, { id: g3, name: '生活' }],
+    groups: [{ id: g1, name: '工作创作' }, { id: g2, name: '学习研究' }, { id: g3, name: '日常生活' }],
     agents, conversations: [], activeAgentId: agents[0].id, activeConvId: null,
     providerSettings: {}, maxIterations: 8 };
 }
@@ -63,112 +62,165 @@ let pendingAttachments = [];
 const ATT = window.LilGreeAttachments;
 
 const agent = () => state.agents.find(a => a.id === state.activeAgentId) || state.agents[0];
-const conv = () => state.conversations.find(c => c.id === state.activeConvId) || null;
-async function save() { await window.api.saveState(state); }
+const conv = () => state.conversations.find(c => c.id === state.activeConvId && c.agentId === agent().id) || null;
+async function save() { try { await window.api.saveState(state); } catch { toast("存储空间不足或无法写入，最新修改未保存。请先导出对话。"); } }
 function toast(msg) { const el = $('#toast'); el.textContent = msg; el.hidden = false; setTimeout(() => el.hidden = true, 2600); }
 
-function agentMatches(a, q) {
-  if (!q) return true;
-  const grp = (state.groups.find(g => g.id === a.groupId) || {}).name || '';
-  return a.name.toLowerCase().includes(q) || grp.toLowerCase().includes(q) ||
-    state.conversations.some(c => c.agentId === a.id && c.title.toLowerCase().includes(q));
+const drafts = new Map();
+let currentDraft;
+function syncDraft(){
+  const id = conv()?.id || 'new:'+agent().id;
+  if(currentDraft===id) return;
+  if(currentDraft) drafts.set(currentDraft,{ text:$('#input').value, attachments:pendingAttachments });
+  currentDraft=id;
+  $('#input').value=drafts.get(id)?.text || '';
+  pendingAttachments=drafts.get(id)?.attachments || [];
+  renderAttachChips(); resizeInput();
 }
-function renderAgentRow(a, container, q, showGroup) {
-  const ad = document.createElement('div');
-  ad.className = 'agent' + (a.id === state.activeAgentId ? ' active' : '') + (a.pinned ? ' pinned' : '');
-  ad.style.setProperty('--agent-tint', a.color || '#8e8e93');
-  const grp = showGroup ? (state.groups.find(g => g.id === a.groupId) || {}).name : null;
-  ad.innerHTML = agentAvatarHtml(a) +
-    '<div style="min-width:0"><div class="nm">' + esc(a.name) + (a.pinned ? ' <span class="pin-mark" title="已置顶">📌</span>' : '') + '</div>' +
-    '<div class="md">' + esc(grp ? grp + ' · ' + a.model : a.model) + '</div></div>' +
-    '<div class="ops"><button data-act="pin" class="' + (a.pinned ? 'pin-on' : '') + '" data-tip="' +
-      (a.pinned ? '取消置顶这个 Agent' : '置顶这个 Agent 到侧边栏顶部') + '">📌</button>' +
-    '<button data-act="new-conv" data-tip="与这个 Agent 开始新对话（Ctrl/⌘+N）">＋</button>' +
-    '<button data-act="edit" data-tip="编辑 Agent：名称、人设、模型与工具">✎</button>' +
-    '<button data-act="del" data-tip="删除这个 Agent 及其对话">🗑</button></div>';
-  ad.onclick = e => { if (e.target.closest('.ops')) return; state.activeAgentId = a.id;
-    const first = state.conversations.find(c => c.agentId === a.id); state.activeConvId = first ? first.id : null;
-    save(); renderAll(); };
-  ad.querySelector('[data-act=pin]').onclick = () => {
-    a.pinned = !a.pinned; a.pinnedAt = a.pinned ? Date.now() : null;
-    save(); renderTree(); toast(a.pinned ? '已置顶「' + a.name + '」' : '已取消置顶「' + a.name + '」');
-  };
-  ad.querySelector('[data-act=new-conv]').onclick = () => { state.activeAgentId = a.id; newConversation(); };
-  ad.querySelector('[data-act=edit]').onclick = () => agentModal(a);
-  ad.querySelector('[data-act=del]').onclick = () => {
-    if (state.agents.length <= 1) return toast('至少保留一个 Agent');
-    state.agents = state.agents.filter(x => x.id !== a.id);
-    state.conversations = state.conversations.filter(c => c.agentId !== a.id);
-    if (state.activeAgentId === a.id) state.activeAgentId = state.agents[0].id;
-    save(); renderAll();
-  };
-  container.appendChild(ad);
-  if (a.id === state.activeAgentId || q) {
-    for (const c of state.conversations.filter(c => c.agentId === a.id && (!q || c.title.toLowerCase().includes(q)))) {
-      const cd = document.createElement('div');
-      cd.className = 'conv' + (c.id === state.activeConvId ? ' active' : '');
-      cd.innerHTML = '<span class="t">💬 ' + esc(c.title) + '</span><button data-tip="重命名对话">✎</button><button data-tip="删除这条对话">🗑</button>';
-      cd.onclick = e => { if (e.target.tagName === 'BUTTON') return;
-        state.activeAgentId = a.id; state.activeConvId = c.id; save(); renderAll(); };
-      const [ren, del] = cd.querySelectorAll('button');
-      ren.onclick = () => promptModal('重命名对话', c.title, v => { c.title = v; save(); renderTree(); });
-      del.onclick = () => { state.conversations = state.conversations.filter(x => x.id !== c.id);
-        if (state.activeConvId === c.id) state.activeConvId = null; save(); renderAll(); };
-      container.appendChild(cd);
-    }
-  }
+function resizeInput(){
+  const el=$('#input');
+  el.style.height='auto';
+  el.style.height=Math.min(152,el.scrollHeight)+'px';
+}
+function selectChat(a,c) {
+  state.activeAgentId=a.id;
+  state.activeConvId=c?.id || null;
+  document.body.classList.remove('drawer');
+  save();renderAll();
+}
+function confirmDelete(name,fn) {
+  openModal('确认删除？','<p>删除「'+esc(name)+'」后，相关记录无法恢复。</p><div class="modal-actions"><button id="cancel">取消</button><button id="remove" class="danger">删除</button></div>');
+  $('#cancel').onclick=closeModal;
+  $('#remove').onclick=()=>{closeModal();fn();};
+}
+function menu(name,actions) {
+  openModal(name,actions.map(([id,label])=>'<button class="option">'+icon(id)+esc(label)+'</button>').join(''));
+  document.querySelectorAll('#modal .option').forEach((b,i)=>b.onclick=()=>{closeModal();actions[i][2]();});
+}
+function agentOptions(a) {
+  menu(a.name,[
+    ['square-pen','新对话',()=>selectChat(a,null)],
+    ['pen-line','编辑 Agent',()=>agentModal(a)],
+    [a.pinned?'pin-off':'pin',a.pinned?'取消置顶':'置顶助手',()=>{
+      a.pinned=!a.pinned; a.pinnedAt=a.pinned?Date.now():null;
+      save();renderTree();
+    }],
+    ['trash-2','删除助手和全部对话',()=>{
+      if(state.agents.length===1) return toast('至少保留一个 Agent');
+      if(state.conversations.some(c=>c.agentId===a.id&&c.id===streaming?.convId))return toast('请先停止生成');
+      confirmDelete(a.name,()=>{
+        state.agents=state.agents.filter(x=>x!==a);
+        state.conversations=state.conversations.filter(c=>c.agentId!==a.id);
+        if(state.activeAgentId===a.id)selectChat(state.agents[0],null);
+        else { save();renderTree(); }
+      });
+    }]
+  ]);
+}
+function conversationRow(c,container,withAgent=false) {
+  const a=state.agents.find(x=>x.id===c.agentId);
+  if(!a)return;
+  const el=document.createElement('div');
+  el.className='conv'+(c.id===state.activeConvId?' active':'');
+  el.innerHTML='<button class="pick">'+(withAgent?agentAvatarHtml(a):icon('message-square',14))+'<span>'+esc(c.title)+'</span>'+(withAgent?'<small>'+esc(a.name)+'</small>':'')+'</button><button class="more" aria-label="管理对话" data-tip="重命名或删除对话">'+icon('ellipsis',16)+'</button>';
+  el.firstChild.onclick=()=>{closeModal();selectChat(a,c);};
+  el.lastChild.onclick=()=>menu(c.title,[
+    ['pen-line','重命名对话',()=>promptModal('重命名对话',c.title,v=>{c.title=v;save();renderTop();renderTree();})],
+    ['trash-2','删除对话',()=>{
+      if(streaming?.convId===c.id)return toast('请先停止生成');
+      confirmDelete(c.title,()=>{
+        state.conversations=state.conversations.filter(x=>x!==c);
+        if(state.activeConvId===c.id)state.activeConvId=null;
+        save();renderAll();
+      });
+    }]
+  ]);
+  container.append(el);
+}
+function matches(c,q) {
+  return c.title.toLowerCase().includes(q)||c.messages.some(m=>m.content.toLowerCase().includes(q));
 }
 function renderTree() {
-  const q = $('#search').value.trim().toLowerCase();
-  const tree = $('#tree'); tree.innerHTML = '';
-  // Pinned section: individual agents pinned to the very top
-  const pinned = state.agents.filter(a => a.pinned && agentMatches(a, q))
-    .sort((x, y) => (y.pinnedAt || 0) - (x.pinnedAt || 0));
-  if (pinned.length) {
-    const pd = document.createElement('div'); pd.className = 'group pinned-group';
-    pd.innerHTML = '<div class="group-head"><span class="group-ico">📌</span><span>置顶</span>' +
-      '<span class="group-count">' + pinned.length + '</span><span class="sp"></span></div><div class="group-body"></div>';
-    const body = pd.querySelector('.group-body');
-    for (const a of pinned) renderAgentRow(a, body, q, true);
-    tree.appendChild(pd);
+  const q=$('#search').value.trim().toLowerCase();
+  const tree=$('#tree');tree.replaceChildren();
+  const pinned=state.agents.filter(a=>a.pinned).sort((a,b)=>b.pinnedAt-a.pinnedAt);
+  for(const g of [{name:'置顶'},...state.groups]){
+    const agents=g.id?state.agents.filter(a=>a.groupId===g.id&&!a.pinned):pinned;
+    const visible=agents.filter(a=>!q||[a.name,g.name,a.model].some(v=>v.toLowerCase().includes(q))||
+      state.conversations.some(c=>c.agentId===a.id&&matches(c,q)));
+    if(!visible.length&&(q||!g.id))continue;
+    const section=document.createElement('section');
+    section.className='group';
+    const closed=g.collapsed&&!q;
+    section.innerHTML='<div class="group-head"><button class="group-name" aria-expanded="'+!closed+'">'+
+      icon(g.id?(closed?'chevron-right':'chevron-down'):'pin',14)+'<span>'+esc(g.name)+'</span></button>'+
+      (g.id?'<button class="more" aria-label="管理分组" data-tip="重命名或删除分组">'+icon('ellipsis',16)+'</button>':'')+'</div>';
+    if(g.id){
+      section.querySelector('.group-name').onclick=()=>{g.collapsed=!g.collapsed;save();renderTree();};
+      section.querySelector('.more').onclick=()=>menu(g.name,[
+        ['pen-line','重命名分组',()=>promptModal('重命名分组',g.name,v=>{g.name=v;save();renderTree();})],
+        ['trash-2','删除空分组',()=>{
+          if(state.agents.some(a=>a.groupId===g.id))return toast('请先移走组内的助手，包括已置顶的助手');
+          confirmDelete(g.name,()=>{state.groups=state.groups.filter(x=>x!==g);save();renderTree();});
+        }]
+      ]);
+    }else section.querySelector('.group-name').disabled=true;
+    tree.append(section);
+    if(closed)continue;
+    if(!visible.length)section.insertAdjacentHTML('beforeend','<div class="note">'+(state.agents.some(a=>a.groupId===g.id)?'本组助手已置顶':'暂无助手')+'</div>');
+    for(const a of visible) {
+      const row=document.createElement('div');
+      const active=a.id===state.activeAgentId;
+      row.className='agent'+(active?' active':'');
+      row.innerHTML='<button class="pick" data-tip="'+esc(a.name+' · '+a.model)+'">'+agentAvatarHtml(a)+'<span>'+esc(a.name)+'</span></button><button class="more" aria-label="管理 '+esc(a.name)+'" data-tip="置顶、编辑或删除助手">'+icon('ellipsis')+'</button>';
+      const chats=state.conversations.filter(c=>c.agentId===a.id);
+      row.firstChild.onclick=()=>selectChat(a,chats[0]);
+      row.lastChild.onclick=()=>agentOptions(a);
+      section.append(row);
+      if(active||q) for(const c of chats.filter(c=>!q||matches(c,q)).slice(0,q?50:4))conversationRow(c,section);
+    }
   }
-  for (const g of state.groups) {
-    const groupHit = q && g.name.toLowerCase().includes(q);
-    const agents = state.agents.filter(a => a.groupId === g.id && !a.pinned && (groupHit || agentMatches(a, q)));
-    const total = state.agents.filter(a => a.groupId === g.id).length;
-    if (q && !agents.length) continue;
-    const gd = document.createElement('div'); gd.className = 'group';
-    gd.innerHTML = '<div class="group-head"><span>' + esc(g.name) + '</span>' +
-      '<span class="group-count">' + total + '</span><span class="sp"></span>' +
-      '<button data-act="rename-group" data-tip="重命名这个分组">✎</button><button data-act="del-group" data-tip="删除这个分组（Agent 移到未分组）">🗑</button></div><div class="group-body"></div>';
-    gd.querySelector('[data-act=rename-group]').onclick = () => promptModal('重命名分组', g.name, v => { g.name = v; save(); renderTree(); });
-    gd.querySelector('[data-act=del-group]').onclick = () => {
-      if (state.agents.some(a => a.groupId === g.id)) return toast('分组里还有 Agent，先移走或删除它们');
-      state.groups = state.groups.filter(x => x.id !== g.id); save(); renderTree();
-    };
-    const body = gd.querySelector('.group-body');
-    if (!agents.length) body.innerHTML = '<div class="group-empty">' +
-      (total ? '本组 Agent 已全部置顶' : '暂无 Agent，点上方「新建 Agent」添加') + '</div>';
-    for (const a of agents) renderAgentRow(a, body, q, false);
-    tree.appendChild(gd);
+  if(!tree.childElementCount)tree.innerHTML='<div class="note">没有找到匹配的助手或对话</div>';
+}
+const prompts=[
+  ['feather','帮我写作','#cf662b','请帮我写一篇短文。先问我主题、目标读者和想传达的观点。'],
+  ['lightbulb','头脑风暴','#be8418','请围绕我的主题，提出五个角度不同的创意，分别说明受众和第一步。主题是：'],
+  ['file-text','总结文档','#208466','请从下面的材料中提炼三条结论、关键数据和待办事项，标明出处。\n'],
+  ['code-xml','编写代码','#6663c6','请帮我实现下面的功能，先确认技术栈，再给出可运行的代码和测试示例。\n'],
+  ['languages','翻译润色','#427aac','请把以下文字译成自然的英文，保留原文语气，并解释关键用词。\n'],
+  ['list-checks','制定计划','#39846b','把我的目标拆分为可执行的每周计划。先问我现有资源和截止时间。目标是：']
+];
+function renderTop(){
+  const a=agent(), c=conv();
+  $('#agentTitle').innerHTML=agentAvatarHtml(a)+'<span>'+esc(a.name)+'</span>'+icon('chevron-down',15);
+  $('#chatTitle').textContent=c?c.title:'';
+  $('#exportBtn').hidden=!c?.messages.length;
+  $('#input').placeholder='给'+a.name+'发送消息，或拖入文件…';
+  $('#memoryBtn').classList.toggle('enabled',!!a.memory);
+  const p=presets.find(p=>p.id===a.providerId);
+  const free=p?.id==='pollinations';
+  $('#modelPickerBtn').innerHTML=icon('boxes',17)+'<span>'+esc(free?'免费通道':p?.id==='demo'?'离线演示':a.model)+'</span>'+icon('chevron-down',14);
+  $('#modelPickerBtn').dataset.tip='切换模型或配置 API · '+a.model;
+  $('#footnote').textContent=free?'消息和文本附件会发送至 Pollinations，失败时尝试 LLM7。请勿提交敏感信息。':
+    p?.id==='demo'?'离线演示仅用于体验工具和界面，不连接语言模型。':'当前模型 · '+a.model+'　请核实重要信息。';
+  $('#area').classList.toggle('home',!c?.messages.length);
+  if(c?.messages.length)return;
+  $('#greeting').textContent=a.kind==='sparkles'?'你好，今天想做点什么？':'你好，我是'+a.name;
+  const indexes=({ 'code-xml':[3,1,2,5], feather:[0,4,1,2], 'book-open':[2,1,4,5], languages:[4,0,2,1],coffee:[5,1,0,4] })[a.kind] || [0,1,2,3];
+  $('#starters').replaceChildren();
+  for(const idx of indexes){
+    const [id,label,tint,text]=prompts[idx],btn=document.createElement('button');
+    btn.innerHTML=icon(id,17)+label;btn.style.setProperty('--tint',tint);
+    btn.dataset.tip=text;
+    btn.onclick=()=>{const el=$('#input');el.value=text+el.value;el.focus();resizeInput();};
+    $('#starters').append(btn);
   }
-  if (q && !tree.children.length)
-    tree.innerHTML = '<div class="group-empty search-empty">🔍 没有匹配的分组 / Agent / 对话</div>';
 }
-
-function renderTop() {
-  const a = agent(); if (!a) return;
-  $('#agentTitle').textContent = a.emoji + ' ' + a.name + (conv() ? ' · ' + conv().title : '');
-  const preset = presets.find(p => p.id === a.providerId) || {};
-  $('#modelPickerBtn').innerHTML = '<span class="vendor-badge" style="--vc:' + esc(preset.color || '#8e8e93') + '">' +
-    esc(preset.icon || '🤖') + '</span><span class="model-picker-name">' + esc(a.model) + '</span><span aria-hidden="true">›</span>';
-}
-
 function bubbleEl(role, html, a) {
   const d = document.createElement('div'); d.className = 'msg ' + role;
   const u = account.current;
   d.innerHTML = (role === 'user'
-    ? avatarHtml(u || { emoji: '🧑', color: '#30d158' })
+    ? avatarHtml(u)
     : agentAvatarHtml(a || { emoji: '🤖', color: '#0a84ff' }))
     + '<div class="bubble">' + html + '</div>';
   d.querySelectorAll('.copy-btn').forEach(b => b.onclick = () => { navigator.clipboard.writeText(b.nextElementSibling.textContent); toast('已复制代码'); });
@@ -177,15 +229,7 @@ function bubbleEl(role, html, a) {
 function renderMessages() {
   const box = $('#messages'); box.innerHTML = '';
   const c = conv(); const a = agent();
-  if (!c || !c.messages.length) {
-    box.innerHTML = '<div class="empty"><div class="big">' + (a.avatarDataUrl
-      ? '<img class="empty-avatar" src="' + esc(a.avatarDataUrl) + '" alt="">' : esc(a.emoji)) +
-      '</div><h1>' + esc(a.name) + '</h1>' +
-      '<div>多模型 · 工具调用 · 分组管理。默认「免费助手」免 Key 直接下载就能聊；长期不限量装本地 Ollama，更强模型可免费领 Key（见设置）。</div>' +
-      '<div class="chips"><button>计算 (12+8)*3^2</button><button>现在几点？</button><button>帮我写一首关于秋天的短诗</button></div></div>';
-    box.querySelectorAll('.chips button').forEach(b => b.onclick = () => { $('#input').value = b.textContent; send(); });
-    return;
-  }
+  if (!c || !c.messages.length) return;
   for (const m of c.messages) {
     if (m.role === 'tool-note') { const d = document.createElement('div'); d.className = 'tool-note'; d.textContent = m.content; box.appendChild(d); }
     else if (m.role === 'user' || m.role === 'assistant') {
@@ -196,9 +240,26 @@ function renderMessages() {
       box.appendChild(bubbleEl(m.role,
         (atts ? '<div class="msg-atts">' + atts + '</div>' : '') + md(m.content), a));
     }
-    if (m.usage) { const u = document.createElement('div'); u.className = 'usage';
-      u.textContent = 'tokens: ' + JSON.stringify(m.usage); box.appendChild(u); }
+    if(m.role==='assistant'){
+      const actions=document.createElement('div');actions.className='reply-tools';
+      actions.innerHTML='<button data-tip="复制回答" aria-label="复制回答">'+icon('copy',15)+'</button>';
+      actions.firstChild.onclick=async()=>{try{await navigator.clipboard.writeText(m.content);toast('回答已复制');}catch{toast('无法访问剪贴板');}};
+      if(m.usage?.total_tokens&&a.providerId!=='demo')actions.insertAdjacentHTML('beforeend','<small>'+esc(m.usage.total_tokens)+' tokens</small>');
+      if(m.failed&&c.messages.at(-1)===m){
+        const retry=document.createElement('button');retry.textContent='重新编辑';
+        retry.onclick=()=>{
+          const last=c.messages.findLast(x=>x.role==='user');
+          if(!last)return;
+          if($('#input').value||pendingAttachments.length)return toast('请先处理当前草稿');
+          $('#input').value=last.content;pendingAttachments=[...(last.attachments||[])];
+          renderAttachChips();resizeInput();$('#input').focus();
+        };
+        actions.append(retry);
+      }
+      box.append(actions);
+    }
   }
+  if(streaming?.convId===c.id)box.append(streaming.el);
   box.scrollTop = box.scrollHeight;
 }
 const WALLPAPERS = {
@@ -209,7 +270,7 @@ const WALLPAPERS = {
   graphite: 'linear-gradient(160deg,rgba(127,127,127,.16),rgba(127,127,127,.05))',
 };
 function applyUi() {
-  const ui = Object.assign({ accent: '#0a84ff', fontSize: 14, sidebarWidth: 296, compact: false,
+  const ui = Object.assign({ accent: '#e9602d', fontSize: 14, sidebarWidth: 268, compact: false,
     bubbleStyle: 'rounded', wallpaper: 'none', themeMode: 'auto' }, state.ui || {});
   state.ui = ui;
   const root = document.documentElement.style;
@@ -224,12 +285,15 @@ function applyUi() {
   document.body.classList.toggle('compact', !!ui.compact);
   document.body.classList.toggle('bubble-minimal', ui.bubbleStyle === 'minimal');
   document.body.classList.toggle('bubble-outline', ui.bubbleStyle === 'outline');
+  landscape(dark);
+  $('#themeBtn').innerHTML=icon(dark?'sun':'moon');
   state.theme = dark ? 'dark' : 'light';
 }
 window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { applyUi(); });
 const validAvatar = v => v && String(v).length <= 400000 &&
   /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(String(v)) ? String(v) : null;
 function avatarHtml(profile, size) {
+  if(!profile)return '<div class="avatar guest">'+icon('user-round')+'</div>';
   const img = profile && validAvatar(profile.avatarDataUrl);
   if (img) return '<div class="avatar avatar-img"><img src="' + esc(img) + '" alt=""></div>';
   const label = profile ? (profile.emoji || (profile.displayName || '?').slice(0, 1).toUpperCase()) : '👤';
@@ -239,6 +303,7 @@ function avatarHtml(profile, size) {
 function agentAvatarHtml(a) {
   const img = a && validAvatar(a.avatarDataUrl);
   if (img) return '<div class="avatar avatar-img"><img src="' + esc(img) + '" alt=""></div>';
+  if(a?.kind&&Object.hasOwn(glyphs,a.kind))return '<div class="avatar tinted" style="--tint:'+esc(a.color)+'">'+icon(a.kind,17)+'</div>';
   return '<div class="avatar" style="background:' + esc(a ? a.color : '#0a84ff') + '">' + esc(a ? a.emoji : '🤖') + '</div>';
 }
 /* Custom avatar: pick local image -> square crop (drag to move, slider to
@@ -320,19 +385,17 @@ function wireAvatarEdit(id, get, set, fallbackHtml) {
 function renderAccountCard() {
   const btn = $('#accountBtn'); if (!btn) return;
   const u = account.current;
-  const top = $('#topAccountBtn'); if (top) top.innerHTML = avatarHtml(u);
+
   btn.innerHTML = avatarHtml(u) + '<div style="min-width:0"><div class="ac-name">' +
-    esc(u ? u.displayName : '访客模式') + '</div></div><span class="ac-chev">›</span>';
+    esc(u ? u.displayName : '登录账号') + '</div></div>';
   btn.setAttribute('data-tip', u ? '@' + u.username + ' · 本地账号，点击管理账号' : '点击登录 / 注册（可选，数据只存本机）');
 }
-function renderAll() { applyUi(); renderAccountCard(); renderTree(); renderTop(); renderMessages(); }
+function renderAll() { applyUi(); syncDraft(); renderAccountCard(); renderTree(); renderTop(); renderMessages(); }
 
 function newConversation() {
-  const c = { id: uid(), agentId: agent().id, title: '新对话', messages: [], createdAt: Date.now() };
-  state.conversations.unshift(c); state.activeConvId = c.id; save(); renderAll(); $('#input').focus();
-  return c;
+  $('#search').value='';
+  selectChat(agent(),null);$('#input').focus();
 }
-
 
 /* ---------- Attachments: button / drag-drop / paste ---------- */
 function renderAttachChips() {
@@ -387,42 +450,49 @@ async function pdfText(file) {
   return text;
 }
 async function addFiles(fileList) {
+  const dest=pendingAttachments;
   for (const file of [...fileList]) {
-    const err = ATT.validate(file, pendingAttachments.length);
+    const err = ATT.validate(file, dest.length);
     if (err) { toast(err); continue; }
     const kind = ATT.classify(file);
     try {
       if (kind === 'image') {
         const dataUrl = await shrinkImage(file, await readAsDataUrl(file));
-        pendingAttachments.push({ kind, name: file.name || '图片.png', mime: ATT.mimeFor(file),
+        dest.push({ kind, name: file.name || '图片.png', mime: ATT.mimeFor(file),
           size: file.size, dataUrl });
       } else if (kind === 'pdf') {
         const raw = await pdfText(file);
         if (!raw) { toast(file.name + '：没提取到文字（可能是扫描版 PDF），已按文件名发送'); }
         const { text, truncated } = ATT.truncateText(raw || '（未能提取文字，可能是扫描版 PDF）');
-        pendingAttachments.push({ kind, name: file.name, mime: 'application/pdf', size: file.size, text, truncated });
+        dest.push({ kind, name: file.name, mime: 'application/pdf', size: file.size, text, truncated });
       } else {
         const { text, truncated } = ATT.truncateText(await file.text());
-        pendingAttachments.push({ kind, name: file.name, mime: ATT.mimeFor(file), size: file.size, text, truncated });
+        dest.push({ kind, name: file.name, mime: ATT.mimeFor(file), size: file.size, text, truncated });
       }
     } catch (e) { toast('读取 ' + file.name + ' 失败：' + e.message); }
   }
-  renderAttachChips();
-  if (pendingAttachments.length) $('#input').focus();
+  if(dest!==pendingAttachments)return;
+  dest.splice(5);renderAttachChips();
+  if (dest.length) $('#input').focus();
 }
 
 async function send() {
   const text = $('#input').value.trim();
   if ((!text && !pendingAttachments.length) || streaming) return;
+  if(agent().providerId==='pollinations'&&pendingAttachments.some(x=>x.kind==='image'))return toast('免费通道只接收文本，请先切换到支持图片的模型');
   const attachments = pendingAttachments; pendingAttachments = []; renderAttachChips();
-  $('#input').value = '';
+  $('#input').value = ''; resizeInput();
   const a = agent();
-  let c = conv(); if (!c || c.agentId !== a.id) c = newConversation();
+  let c = conv();
+  if (!c) {
+    c={id:uid(),agentId:a.id,title:'新对话',messages:[],createdAt:Date.now()};
+    state.activeConvId=c.id;
+  }
+  state.conversations=[c,...state.conversations.filter(x=>x!==c)];
   c.messages.push({ role: 'user', content: text || '（附件）', attachments: attachments.length ? attachments : undefined });
   if (c.title === '新对话') c.title = (text || attachments[0].name).slice(0, 28);
-  if (a.providerId === 'pollinations' && attachments.some(x => x.kind === 'image'))
-    toast('免费通道是纯文本，图片不会发送；看图请切 Gemini / OpenAI / Claude');
-  renderAll();
+
+  save(); renderAll();
   const runId = uid();
   const el = bubbleEl('assistant', '<em>思考中…</em>', a);
   $('#messages').appendChild(el); $('#messages').scrollTop = $('#messages').scrollHeight;
@@ -430,49 +500,67 @@ async function send() {
   $('#sendBtn').hidden = true; $('#stopBtn').hidden = false;
   const preset = presets.find(p => p.id === a.providerId);
   const ps = state.providerSettings[a.providerId] || {};
-  await window.api.runChat({ runId, providerId: a.providerId, model: a.model,
-    baseUrl: ps.baseUrl || (preset && preset.baseUrl) || '', systemPrompt: a.systemPrompt,
-    history: c.messages.filter(m => m.role === 'user' || m.role === 'assistant').map(m => ({ role: m.role, content: m.content, attachments: m.attachments })),
-    temperature: a.temperature, toolsEnabled: a.toolsEnabled, maxIterations: state.maxIterations });
+  try { await window.api.runChat({ runId, providerId: a.providerId, model: a.model,
+    baseUrl: ps.baseUrl || (preset && preset.baseUrl) || '', systemPrompt: [a.systemPrompt,a.memory].filter(Boolean).join("\n\n用户偏好与记忆\n"),
+    history: c.messages.filter(m => !m.failed && (m.role === 'user' || m.role === 'assistant')).map(m => ({ role: m.role, content: m.content, attachments: m.attachments })),
+    temperature: a.temperature, toolsEnabled: a.toolsEnabled, maxIterations: state.maxIterations }); } catch(e){if(streaming?.runId===runId)finishStream('发送失败 · '+e.message,null,true);}
 }
-function finishStream(finalText, usage) {
+function finishStream(finalText, usage, failed=false) {
   if (!streaming) return;
   const c = state.conversations.find(x => x.id === streaming.convId);
-  if (c) c.messages.push({ role: 'assistant', content: finalText, usage: usage || undefined });
+  if(!finalText){failed=true;finalText='模型没有返回文本，请检查配置或切换服务。';}
+  if (c) c.messages.push({ role: 'assistant', content: finalText, failed, usage: usage || undefined });
+  if(pendingApproval)closeModal();
   streaming = null; $('#sendBtn').hidden = false; $('#stopBtn').hidden = true;
   save(); renderAll();
 }
 window.api.onChatEvent(ev => {
   if (!streaming || ev.runId !== streaming.runId) {
-    if (ev.type === 'approval') approvalModal(ev);
+    if (ev.type === 'approval')window.api.answerApproval(ev.approvalId,false);
     return;
   }
   if (ev.type === 'token') {
     streaming.text += ev.text;
     streaming.el.querySelector('.bubble').innerHTML = md(streaming.text);
-    $('#messages').scrollTop = $('#messages').scrollHeight;
+    if(streaming.el.isConnected)$('#messages').scrollTop = $('#messages').scrollHeight;
   } else if (ev.type === 'status') {
     if (!streaming.text) streaming.el.querySelector('.bubble').innerHTML = '<em>' + esc(ev.message) + '</em>';
   } else if (ev.type === 'tool_start') {
     const d = document.createElement('div'); d.className = 'tool-note';
-    d.textContent = '🔧 调用工具 ' + ev.name + ' ' + JSON.stringify(ev.args);
-    $('#messages').insertBefore(d, streaming.el);
-    const c = conv(); if (c) c.messages.push({ role: 'tool-note', content: d.textContent });
+    d.textContent = '调用工具 · ' + ev.name;
+    if(streaming.el.isConnected)$('#messages').insertBefore(d,streaming.el);
+    const c=state.conversations.find(x=>x.id===streaming.convId); if (c) c.messages.push({ role: 'tool-note', content: d.textContent });
   } else if (ev.type === 'tool_end') {
     const d = document.createElement('div'); d.className = 'tool-note';
-    d.textContent = '↩️ ' + ev.name + ' 结果：' + String(ev.result).slice(0, 300);
-    $('#messages').insertBefore(d, streaming.el);
-    const c = conv(); if (c) c.messages.push({ role: 'tool-note', content: d.textContent });
+    d.textContent = ev.name + ' · ' + String(ev.result).slice(0, 300);
+    if(streaming.el.isConnected)$('#messages').insertBefore(d,streaming.el);
+    const c=state.conversations.find(x=>x.id===streaming.convId); if (c) c.messages.push({ role: 'tool-note', content: d.textContent });
   } else if (ev.type === 'approval') approvalModal(ev);
   else if (ev.type === 'done') finishStream(ev.content || streaming.text, ev.usage);
-  else if (ev.type === 'error') finishStream((streaming.text ? streaming.text + '\n\n' : '') + '⚠️ ' + ev.message);
+  else if (ev.type === 'error') finishStream((streaming.text ? streaming.text + '\n\n' : '') + '请求中断 · ' + ev.message,null,true);
 });
 
 /* ---------- Modals ---------- */
-function openModal(title, bodyHtml) {
-  $('#modalTitle').textContent = title; $('#modalBody').innerHTML = bodyHtml; $('#modalBackdrop').hidden = false;
+let revertSettings;
+function restoreSettings(){
+  if(revertSettings)revertSettings();
+  revertSettings=null;
 }
-function closeModal() { $('#modalBackdrop').hidden = true; }
+function openModal(title, bodyHtml) {
+  restoreSettings();
+  $('#app').inert=true;
+  $('#modal').scrollTop=0;
+  $('#modalTitle').textContent = title; $('#modalBody').innerHTML = bodyHtml; $('#modalBackdrop').hidden = false;
+  $('#modalClose').focus();
+}
+let pendingApproval;
+function closeModal() {
+  restoreSettings();
+  if(pendingApproval)window.api.answerApproval(pendingApproval,false);
+  pendingApproval=null;
+  $('#modalBackdrop').hidden=true; $('#app').inert=false;
+  $('#modalBody').replaceChildren();
+}
 $('#modalClose').onclick = closeModal;
 $('#modalBackdrop').addEventListener('click', e => { if (e.target.id === 'modalBackdrop') closeModal(); });
 
@@ -484,12 +572,13 @@ function promptModal(title, value, onOk) {
   $('#pmOk').onclick = () => { const v = $('#pmInput').value.trim(); if (v) { closeModal(); onOk(v); } };
 }
 function approvalModal(ev) {
-  openModal('⚠️ Agent 请求写入文件',
-    '<p class="note">Agent 想写入工作区文件 <strong>' + esc(ev.action.path) + '</strong>，内容预览：</p>' +
+  pendingApproval=ev.approvalId;
+  openModal('授权工具操作',
+    '<p class="note">'+esc(ev.action.title||'写入工作区文件')+' <strong>' + esc(ev.action.path) + '</strong></p>' +
     '<pre style="background:var(--code);padding:12px;border-radius:10px;overflow:auto">' + esc(ev.action.preview) + '</pre>' +
-    '<div class="modal-actions"><button id="apNo">拒绝</button><button id="apYes" class="primary">允许写入</button></div>');
-  $('#apNo').onclick = () => { window.api.answerApproval(ev.approvalId, false); closeModal(); };
-  $('#apYes').onclick = () => { window.api.answerApproval(ev.approvalId, true); closeModal(); };
+    '<div class="modal-actions"><button id="apNo">拒绝</button><button id="apYes" class="primary">允许本次操作</button></div>');
+  $('#apNo').onclick = () => { closeModal(); };
+  $('#apYes').onclick = () => { pendingApproval=null;window.api.answerApproval(ev.approvalId, true); closeModal(); };
 }
 function agentModal(existing) {
   const a = existing || { name: '新 Agent', emoji: '✨', color: COLORS[state.agents.length % COLORS.length],
@@ -514,12 +603,15 @@ function agentModal(existing) {
     '<div class="field"><label>系统提示词 (人设)</label><textarea id="agPrompt" rows="4">' + esc(a.systemPrompt) + '</textarea></div>' +
     '<div class="modal-actions"><button id="agCancel">取消</button><button id="agOk" class="primary">保存</button></div>');
   $('#agTemp').oninput = e => $('#agTempV').textContent = e.target.value;
-  $('#agProvider').onchange = e => { const p = presets.find(x => x.id === e.target.value); if (p && p.models[0]) $('#agModel').value = p.models[0]; };
+  $('#agProvider').onchange = e => { const p = presets.find(x => x.id === e.target.value); if (p && p.models[0]) $('#agModel').value = p.models[0]; else $('#agModel').value=''; };
   let agAvatar = validAvatar(a.avatarDataUrl);
   wireAvatarEdit('agAvatar', () => agAvatar, v => { agAvatar = v; },
     () => '<div class="avatar avatar-lg" style="background:' + esc($('#agColor').value) + '">' + esc($('#agEmoji').value || '🤖') + '</div>');
   $('#agCancel').onclick = closeModal;
   $('#agOk').onclick = () => {
+    if($('#agProvider').value==='custom'&&!state.providerSettings.custom?.baseUrl)return toast('请先在模型服务中配置自定义地址');
+    if(!$('#agModel').value.trim())return toast('请填写模型名称');
+    if($('#agEmoji').value.trim()!==a.emoji)delete a.kind;
     Object.assign(a, { name: $('#agName').value.trim() || a.name, emoji: $('#agEmoji').value.trim() || '🤖',
       color: $('#agColor').value, groupId: $('#agGroup').value, providerId: $('#agProvider').value,
       model: $('#agModel').value.trim(), temperature: parseFloat($('#agTemp').value),
@@ -530,7 +622,14 @@ function agentModal(existing) {
 }
 
 /* ---------- Account (local only) ---------- */
+async function changeAccount(r) {
+  account=r;state=await window.api.getState()||defaultState();
+  drafts.clear();currentDraft=null;keysInfo={keys:{}};
+  $('#search').value='';
+  closeModal(); renderAll();
+}
 function accountModal() {
+  if(streaming)return toast('请先停止生成，再切换账号');
   const u = account.current;
   if (u) {
     openModal('账号',
@@ -546,16 +645,13 @@ function accountModal() {
         account.users.filter(x => x.id !== u.id).map(x =>
           '<div class="user-row" data-switch="' + esc(x.username) + '">' + avatarHtml(x) +
           '<div><div style="font-weight:600">' + esc(x.displayName) + '</div><div class="note">@' + esc(x.username) + ' · 点击后输入密码登录</div></div></div>').join('') : '') +
-      '<div class="section-title">第三方登录</div>' +
-      '<button class="oauth-btn" disabled>GitHub 登录 <span class="soon">即将推出</span></button>' +
-      '<button class="oauth-btn" disabled>Google 登录 <span class="soon">即将推出</span></button>' +
       '<div class="modal-actions"><button id="acLogout">退出登录（回到访客）</button>' +
       '<button id="acSave" class="primary">保存资料</button></div>');
     let acAvatar = validAvatar(u.avatarDataUrl);
     wireAvatarEdit('acAvatar', () => acAvatar, v => { acAvatar = v; },
       () => avatarHtml({ emoji: $('#acEmoji').value.trim() || null, displayName: $('#acName').value, color: $('#acColor').value }));
     document.querySelectorAll('[data-switch]').forEach(el => el.onclick = () => accountAuthModal('login', el.dataset.switch));
-    $('#acLogout').onclick = async () => { account = await window.api.logoutAccount(); closeModal(); renderAll(); toast('已退出，当前为访客模式'); };
+    $('#acLogout').onclick = async () => { await changeAccount(await window.api.logoutAccount()); toast('已退出，当前为访客模式'); };
     $('#acSave').onclick = async () => {
       const r = await window.api.updateAccount({ displayName: $('#acName').value, emoji: $('#acEmoji').value.trim(), color: $('#acColor').value, avatarDataUrl: acAvatar });
       if (r.ok) { account = r; closeModal(); renderAll(); toast('资料已保存'); } else toast(r.error);
@@ -565,16 +661,14 @@ function accountModal() {
 function accountAuthModal(mode, presetUser) {
   const isReg = mode === 'register';
   openModal(isReg ? '注册本地账号' : '登录',
-    '<div class="account-hero"><div class="avatar" style="background:linear-gradient(145deg,var(--accent),#5e5ce6)">L</div>' +
-    '<div class="nm">LilGree Agent</div><div class="note">本地账号 · 密码经加盐哈希，只存本机，永不上传。登录可选，访客模式功能完整。</div></div>' +
+    '<div class="account-hero"><div class="avatar" style="background:var(--panel)"><img src="mark.svg" width="48" alt=""></div>' +
+    '<div class="nm">LilGree Agent</div><div class="note">本地账号 · 密码经加盐哈希，只存本机，永不上传。切换账号会切换本地对话和助手。</div></div>' +
     '<div class="seg" style="margin:16px 0"><button id="acTabLogin" class="' + (!isReg ? 'sel' : '') + '">登录</button>' +
     '<button id="acTabReg" class="' + (isReg ? 'sel' : '') + '">注册</button></div>' +
     '<div class="field"><label>用户名</label><input id="acUser" autocomplete="username" value="' + esc(presetUser || '') + '" placeholder="2–24 位"></div>' +
     (isReg ? '<div class="field"><label>显示名称（可选）</label><input id="acDisp" placeholder="如 gree"></div>' : '') +
     '<div class="field"><label>密码</label><input id="acPass" type="password" autocomplete="' + (isReg ? 'new-password' : 'current-password') + '" placeholder="至少 6 位"></div>' +
     '<div class="err" id="acErr"></div>' +
-    '<button class="oauth-btn" disabled>GitHub 登录 <span class="soon">即将推出</span></button>' +
-    '<button class="oauth-btn" disabled>Google 登录 <span class="soon">即将推出</span></button>' +
     '<div class="modal-actions"><button id="acGuest">访客模式继续</button>' +
     '<button id="acGo" class="primary">' + (isReg ? '注册并登录' : '登录') + '</button></div>');
   $('#acTabLogin').onclick = () => accountAuthModal('login', $('#acUser').value);
@@ -585,7 +679,7 @@ function accountAuthModal(mode, presetUser) {
     const r = isReg
       ? await window.api.registerAccount({ username, password, displayName: ($('#acDisp') || {}).value || username })
       : await window.api.loginAccount(username, password);
-    if (r.ok) { account = r; closeModal(); renderAll(); toast('欢迎，' + account.current.displayName); }
+    if (r.ok) { await changeAccount(r); toast('欢迎，' + account.current.displayName); }
     else $('#acErr').textContent = r.error || '操作失败';
   };
   $('#acGo').onclick = go;
@@ -635,38 +729,25 @@ function agentAvatarPicker() {
 /* ---------- API / model selection: single entry -> type -> vendor -> model+key ---------- */
 async function apiModal(view, presetId) {
   keysInfo = await window.api.getKeys();
-  const badge = p => '<span class="vendor-badge" style="--vc:' + esc(p.color || '#8e8e93') + '">' + esc(p.icon || '🤖') + '</span>';
-  const statusDot = p => (p.noKey || p.id === 'ollama' || keysInfo.keys[p.id])
-    ? '<span class="api-dot on" data-tip="已可用"></span>' : '<span class="api-dot" data-tip="未填 Key"></span>';
-  const vendorCard = p => '<div class="vendor-card" role="button" tabindex="0" data-vendor="' + p.id + '" data-tip="' +
-    esc(p.label) + '">' + badge(p) + '<span class="vendor-name">' + esc(p.vendor || p.label) + '</span>' +
-    (p.free ? '<span class="free-badge">免费</span>' : '') + statusDot(p) +
-    (p.keyUrl ? '<a class="vendor-api-link" href="' + esc(p.keyUrl) + '" target="_blank" rel="noreferrer" data-tip="跳转 API 接口 / 领取 Key" aria-label="跳转 API 接口">↗</a>' : '') + '</div>';
-  const wireCards = () => document.querySelectorAll('[data-vendor]').forEach(b =>
-    b.onclick = e => { if (e.target.closest('a')) return; apiModal('detail', b.dataset.vendor); });
-  if (view === 'types') {
-    openModal('API',
-      '<div class="api-types">' +
-      '<button type="button" class="api-type free-channel" data-api-type="free" data-tip="免费领取通道：免 Key 通道与可免费领 Key 的厂商">' +
-        '<span class="api-type-ico">🎁</span><strong>免费领取通道</strong><span class="free-badge">免费</span></button>' +
-      '<button type="button" class="api-type" data-api-type="vendor" data-tip="大模型厂商：OpenAI、Anthropic、Google、DeepSeek 等">' +
-        '<span class="api-type-ico">🧠</span><strong>大模型厂商</strong></button>' +
-      '<button type="button" class="api-type" data-api-type="custom" data-tip="自定义 OpenAI 兼容接口与演示模式">' +
-        '<span class="api-type-ico">🛠</span><strong>自定义</strong></button></div>' +
-      '<div class="modal-actions"><button id="apiBack">‹ 返回设置</button></div>');
-    document.querySelectorAll('[data-api-type]').forEach(b => b.onclick = () => apiModal(b.dataset.apiType));
-    $('#apiBack').onclick = settingsModal;
-    return;
-  }
-  if (view === 'free' || view === 'vendor' || view === 'custom') {
-    const list = presets.filter(p => view === 'free' ? p.channel === 'free'
-      : view === 'custom' ? p.channel === 'custom' : (p.channel === 'vendor' || p.id === 'gemini'));
-    openModal(view === 'free' ? '🎁 免费领取通道' : view === 'vendor' ? '🧠 大模型厂商' : '🛠 自定义',
-      '<div class="vendor-grid">' + list.map(vendorCard).join('') + '</div>' +
-      '<div class="modal-actions"><button id="apiBack">‹ 返回类型</button></div>');
-    wireCards();
-    $('#apiBack').onclick = () => apiModal('types');
-    return;
+  const badge=p=>'<span class="vendor-badge" style="--vc:'+esc(p.color)+'">'+icon(({demo:'laptop',ollama:'hard-drive',custom:'cable',pollinations:'sparkles'})[p.id]||'cloud',17)+'</span>';
+  if(view!=='detail'){
+    openModal('选择模型服务','<input id="vendorSearch" type="search" placeholder="搜索服务商或模型，例如 DeepSeek">'+
+      '<div id="filters" class="seg"><button class="sel" data-channel="">全部</button><button data-channel="free">免费选项</button><button data-channel="vendor">厂商</button><button data-channel="custom">自定义</button></div>'+
+      '<div class="vendor-grid"></div><p class="note">免费额度、模型可用性和定价以服务商为准。可使用 Ollama 在本机运行已下载的模型。</p>');
+    let filter='';
+    function list(){
+      const q=$('#vendorSearch').value.trim().toLowerCase();
+      const options=presets.filter(p=>(!filter||p.channel===filter)&&[p.vendor,p.label,p.id,...p.models].join(' ').toLowerCase().includes(q));
+      $('.vendor-grid').innerHTML=options.map(p=>'<button class="vendor-card" data-vendor="'+p.id+'" data-tip="'+esc(p.label)+'">'+badge(p)+
+        '<span class="vendor-name">'+esc(p.vendor)+'</span><small>'+
+        (p.id===agent().providerId?'使用中':p.id==='demo'?'离线':p.id==='ollama'?'本地':keysInfo.keys[p.id]?'已配置':p.noKey?'免 Key':'')+'</small></button>').join('')||'<p class="note">未找到服务商</p>';
+      document.querySelectorAll('[data-vendor]').forEach(el=>el.onclick=()=>apiModal('detail',el.dataset.vendor));
+    }
+    $('#vendorSearch').oninput=list;
+    document.querySelectorAll('[data-channel]').forEach(b=>b.onclick=()=>{
+      filter=b.dataset.channel;$('#filters .sel').classList.remove('sel');b.classList.add('sel');list();
+    });
+    list();return;
   }
   const p = presets.find(x => x.id === presetId); if (!p) return apiModal('types');
   const a = agent();
@@ -674,7 +755,6 @@ async function apiModal(view, presetId) {
   const curModel = a.providerId === p.id ? a.model : (p.models[0] || '');
   openModal(p.vendor || p.label,
     '<div class="api-detail-head">' + badge(p) + '<strong>' + esc(p.label) + '</strong>' +
-    (p.free ? '<span class="free-badge">免费</span>' : '') + statusDot(p) +
     '<button type="button" id="apiInfoBtn" class="api-info" data-tip="展开详情" aria-expanded="false">ⓘ</button></div>' +
     '<div id="apiDetail" class="api-detail" hidden>' +
     (p.note ? '<p class="note">' + esc(p.note) + '</p>' : '<p class="note">Key 只保存在本机，不上传、不进仓库。</p>') +
@@ -685,14 +765,18 @@ async function apiModal(view, presetId) {
     p.models.map(m => '<button type="button" class="model-chip' + (m === curModel ? ' sel' : '') +
       '" data-model="' + esc(m) + '">' + esc(m) + '</button>').join('') + '</div>' +
     '<input id="apiModel" value="' + esc(curModel) + '" placeholder="模型名（可手动输入）"></div>' +
-    (p.noKey || p.id === 'ollama'
+    (p.id==='pollinations'||p.id==='demo'||p.id==='ollama'
       ? '<div class="field"><label>API Key</label><input type="text" value="无需 Key" disabled></div>'
       : '<div class="field"><label>API Key</label><input id="apiKey" type="password" placeholder="粘贴 API Key（只存本机）" value="' +
         esc(keysInfo.keys[p.id] || '') + '"></div>') +
+    (window.api.isWeb?'<p class="note">网页版密钥仅暂存在当前标签页内存中，刷新即清除。浏览器跨域限制可能阻止请求。</p>':'')+
     '<div class="modal-actions">' +
     (p.keyUrl ? '<a class="api-key-link" href="' + esc(p.keyUrl) + '" target="_blank" rel="noreferrer">' +
-      (p.channel === 'free' ? '🎁 免费领 Key ↗' : '获取 API Key ↗') + '</a>' : '') +
+      '服务商网站 ↗' + '</a>' : '') +
     '<button id="apiBack">‹ 返回</button><button id="apiSave" class="primary">保存并使用</button></div>');
+  if(['custom','ollama'].includes(p.id)){
+    $('#apiDetail').hidden=false;$('#apiInfoBtn').setAttribute('aria-expanded','true');
+  }
   $('#apiInfoBtn').onclick = e => { const d = $('#apiDetail'); d.hidden = !d.hidden;
     e.currentTarget.setAttribute('aria-expanded', String(!d.hidden)); };
   document.querySelectorAll('[data-model]').forEach(b => b.onclick = () => {
@@ -707,10 +791,24 @@ async function apiModal(view, presetId) {
   $('#apiSave').onclick = async () => {
     const keys = Object.assign({}, keysInfo.keys);
     const keyEl = $('#apiKey'); if (keyEl) keys[p.id] = keyEl.value.trim();
-    await window.api.saveKeys(keys);
+    const target=$('#apiBase').value.trim();
+    if(p.id!=='demo'){
+      if(!$('#apiModel').value.trim())return toast('请填写模型名称');
+      try {
+        const url=new URL(target);
+        if(url.username||url.password||url.search||url.hash||!(url.protocol==='https:'||(url.protocol==='http:'&&['localhost','127.0.0.1','[::1]'].includes(url.hostname))))throw Error();
+      }catch{return toast('请使用 HTTPS 地址或本机 HTTP 地址，去掉参数与凭据');}
+      if(keyEl&&keysInfo.keys[p.id]&&keys[p.id]===keysInfo.keys[p.id]&&target!==(ps.baseUrl||p.baseUrl)){
+        if(keyEl.dataset.confirmed!==target){
+          keyEl.dataset.confirmed=target;keyEl.value='';return toast('地址已更改，请重新输入密钥以确认目标服务');
+        }
+      }
+      if(keyEl&&!keys[p.id]&&!p.noKey&&p.id!=='custom')return toast('请先填写 API Key');
+    }
+    try{await window.api.saveKeys(keys);}catch{return toast('无法保存密钥，请检查本地密钥服务');}
     state.providerSettings[p.id] = { baseUrl: $('#apiBase').value.trim() };
     a.providerId = p.id; a.model = $('#apiModel').value.trim() || p.models[0] || '';
-    if (p.id === 'pollinations') a.toolsEnabled = false;
+
     await save(); closeModal(); renderAll();
     toast('已切换到 ' + (p.vendor || p.label) + ' · ' + a.model);
   };
@@ -720,7 +818,7 @@ async function settingsModal() {
   keysInfo = await window.api.getKeys();
   const ws = await window.api.workspacePath();
   const ui = state.ui;
-  const ACCENTS = ['#0a84ff', '#5e5ce6', '#bf5af2', '#ff375f', '#ff9f0a', '#30d158', '#64d2ff', '#ac8e68'];
+  const ACCENTS = ['#e9602d','#0a84ff', '#5e5ce6', '#bf5af2', '#ff375f', '#ff9f0a', '#30d158', '#64d2ff', '#ac8e68'];
   const seg = (id, opts, cur) => '<div class="seg" id="' + id + '">' + opts.map(([v, l]) =>
     '<button data-v="' + v + '" class="' + (v === cur ? 'sel' : '') + '">' + l + '</button>').join('') + '</div>';
   const me = account.current;
@@ -734,7 +832,7 @@ async function settingsModal() {
       '</small></span><span class="ac-chev">›</span></button>' +
     '<div class="section-title">API</div>' +
     '<button type="button" id="apiEntry" class="avatar-entry" data-tip="API：点击选择类型——免费领取通道、大模型厂商或自定义">' +
-    '<span class="avatar-entry-ico">🔌</span><span class="picker-meta"><strong>API</strong></span>' +
+    '<span class="avatar-entry-ico">'+icon('cable')+'</span><span class="picker-meta"><strong>模型与 API</strong></span>' +
     '<span class="api-count-badge" data-tip="已配置 Key 的厂商数">' +
     presets.filter(p => keysInfo.keys[p.id]).length + '</span><span class="ac-chev">›</span></button>' +
     '<div class="row"><div class="field"><label>工具调用上限 (次/轮)</label><input id="setMax" type="number" min="1" max="20" value="' + state.maxIterations + '"></div></div>' +
@@ -747,7 +845,7 @@ async function settingsModal() {
       '<input id="uiFont" type="range" min="13" max="17" step="0.5" value="' + ui.fontSize + '"></div>' +
     '<div class="field"><label>侧边栏宽度 <span id="uiSideV">' + ui.sidebarWidth + 'px</span></label>' +
       '<input id="uiSide" type="range" min="240" max="360" step="4" value="' + ui.sidebarWidth + '"></div></div>' +
-    '<div class="switch-row"><div class="lbl"><strong>紧凑模式</strong><small>侧边栏更密，隐藏模型名</small></div>' +
+    '<div class="switch-row"><div class="lbl"><strong>紧凑模式</strong><small>减小助手之间的间距</small></div>' +
       '<button id="uiCompact" class="switch' + (ui.compact ? ' on' : '') + '" role="switch" aria-checked="' + !!ui.compact + '"></button></div>' +
     '<div class="field"><label>消息气泡</label>' + seg('uiBubble', [['rounded', '圆润'], ['minimal', '极简'], ['outline', '描边']], ui.bubbleStyle) + '</div>' +
     '<div class="field"><label>背景</label><div class="wallpapers">' +
@@ -758,14 +856,16 @@ async function settingsModal() {
       '</div></div>' +
     '<div class="section-title">Agent 头像</div>' +
     '<button type="button" id="agentAvatarEntry" class="avatar-entry" data-tip="打开窗口选择一个 Agent，再上传它的自定义头像">' +
-    '<span class="avatar-entry-ico">🖼</span><span class="picker-meta"><strong>自定义 Agent 头像</strong>' +
+    '<span class="avatar-entry-ico">'+icon('image')+'</span><span class="picker-meta"><strong>自定义 Agent 头像</strong>' +
     '<small>点击后选择具体 Agent</small></span><span class="ac-chev">›</span></button>' +
-    '<div class="modal-actions"><button id="setExport">导出设置 (无 Key)</button><button id="setImport">导入设置</button>' +
+    '<div class="modal-actions"><button id="setExport">导出助手</button><button id="setImport">导入助手</button>' +
     '<button id="setCancel">取消</button><button id="setOk" class="primary">保存</button></div>');
   $('#settingsAccountEntry').onclick = accountModal;
   $('#apiEntry').onclick = () => apiModal('types');
   $('#agentAvatarEntry').onclick = agentAvatarPicker;
-  const refreshUi = () => { applyUi(); save(); };
+  const initial=structuredClone(state.ui);
+  revertSettings=()=>{state.ui=initial;applyUi();};
+  const refreshUi=()=>applyUi();
   const segWire = (id, key) => document.querySelectorAll('#' + id + ' button').forEach(b => b.onclick = () => {
     state.ui[key] = b.dataset.v;
     document.querySelectorAll('#' + id + ' button').forEach(x => x.classList.toggle('sel', x === b)); refreshUi(); });
@@ -793,20 +893,30 @@ async function settingsModal() {
   };
   $('#setCancel').onclick = closeModal;
   $('#setExport').onclick = async () => {
-    const { groups, agents, providerSettings, maxIterations, theme, ui } = state;
-    const p = await window.api.exportFile('greeagent-settings.json', JSON.stringify({ groups, agents, providerSettings, maxIterations, theme, ui }, null, 2));
+    const { groups, agents, maxIterations, theme, ui } = state;
+    const p = await window.api.exportFile('greeagent-settings.json', JSON.stringify({ groups, agents:agents.map(({memory,...a})=>a), maxIterations, theme, ui }, null, 2));
     if (p) toast('已导出到 ' + p);
   };
   $('#setImport').onclick = () => {
     const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.json';
     inp.onchange = async () => { try {
       const data = JSON.parse(await inp.files[0].text());
-      if (data.agents && data.groups) { Object.assign(state, data); state.activeAgentId = state.agents[0].id; state.activeConvId = null;
-        save(); closeModal(); renderAll(); toast('设置已导入'); }
+      if(!Array.isArray(data.groups)||!Array.isArray(data.agents)||!data.groups.length||!data.agents.length)throw Error();
+      const groups=data.groups.map(g=>({id:uid(),name:String(g.name).slice(0,60)}));
+      const agents=data.agents.map(a=>{
+        const idx=data.groups.findIndex(g=>g.id===a.groupId);
+        if(idx<0||!presets.some(p=>p.id===a.providerId))throw Error();
+        return {id:uid(),groupId:groups[idx].id,name:String(a.name).slice(0,60),emoji:String(a.emoji).slice(0,8),
+          color:/^#[0-9a-f]{6}$/i.test(a.color)?a.color:COLORS[0],model:String(a.model),temperature:Math.max(0,Math.min(2,Number(a.temperature)||0)),
+          toolsEnabled:false,systemPrompt:String(a.systemPrompt||''),avatarDataUrl:validAvatar(a.avatarDataUrl),providerId:a.providerId};
+      });
+      openModal('导入助手','<p>将追加 '+agents.length+' 个助手，保留当前对话。请先检查导入的指令。工具默认关闭，服务地址与密钥保持原设置。</p><div class="modal-actions"><button id="merge" class="primary">追加助手</button></div>');
+      $('#merge').onclick=()=>{state.groups.push(...groups);state.agents.push(...agents);save();closeModal();renderAll();};
     } catch { toast('导入失败：文件不是有效设置'); } };
     inp.click();
   };
   $('#setOk').onclick = async () => {
+    revertSettings=null;
     state.maxIterations = Math.min(20, Math.max(1, parseInt($('#setMax').value) || 8));
     await save(); closeModal(); toast('设置已保存');
   };
@@ -843,15 +953,12 @@ document.addEventListener('dragover', e => e.preventDefault());
 document.addEventListener('drop', e => { e.preventDefault(); dragDepth = 0; $('#dropOverlay').hidden = true;
   if (e.dataTransfer.files.length) addFiles(e.dataTransfer.files); });
 $('#stopBtn').onclick = () => { if (streaming) window.api.stopChat(streaming.runId); };
-$('#input').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } });
+$('#input').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode!==229) { e.preventDefault(); send(); } });
 $('#newAgentBtn').onclick = () => agentModal(null);
 $('#newGroupBtn').onclick = () => promptModal('新建分组', '新分组', v => { state.groups.push({ id: uid(), name: v }); save(); renderTree(); });
 $('#settingsBtn').onclick = settingsModal;
-$('#themeBtn').onclick = () => { const order = ['auto', 'light', 'dark'];
-  state.ui.themeMode = order[(order.indexOf(state.ui.themeMode) + 1) % 3];
-  toast('主题：' + ({ auto: '跟随系统', light: '浅色', dark: '深色' })[state.ui.themeMode]); save(); renderAll(); };
+$('#themeBtn').onclick=()=>{state.ui.themeMode=state.theme==='light'?'dark':'light';applyUi();save();};
 $('#accountBtn').onclick = accountModal;
-$('#topAccountBtn').onclick = accountModal;
 $('#search').addEventListener('input', renderTree);
 $('#modelPickerBtn').onclick = () => apiModal('types');
 $('#exportBtn').onclick = async () => {
@@ -862,27 +969,56 @@ $('#exportBtn').onclick = async () => {
   const p = await window.api.exportFile(c.title.replace(/[\\/:*?"<>|]/g, '_') + '.md', mdText);
   if (p) toast('已导出到 ' + p);
 };
-document.addEventListener('keydown', e => {
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); $('#search').focus(); }
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'n') { e.preventDefault(); newConversation(); }
-  if (e.key === 'Escape') closeModal();
+const mobile=matchMedia('(max-width:760px)');
+function toggleSide(open) {
+  document.body.classList.toggle(mobile.matches?'drawer':'folded',mobile.matches?open:!open);
+}
+$('#expand').onclick=()=>toggleSide(true);
+$('#veil').onclick=$('#fold').onclick=()=>toggleSide(false);
+$('#phoneNew').onclick=$('#newChat').onclick=()=>newConversation();
+$('#agentTitle').onclick=()=>agentModal(agent());
+$('#input').oninput=resizeInput;
+$('#memoryBtn').onclick=()=>{
+  const a=agent();
+  openModal('长期记忆','<p class="note">仅用于「'+esc(a.name)+'」的对话。每次提问都会随系统指令发送给所选模型，请勿填写密钥或其他敏感信息。</p>'+
+    '<div class="field"><textarea maxlength="3000" id="memory" rows="6" placeholder="例如，默认用中文回答，先给结论，再列出依据。">'+esc(a.memory)+'</textarea></div>'+
+    '<div class="modal-actions"><button id="forget">清空内容</button><button id="remember" class="primary">保存记忆</button></div>');
+  $('#forget').onclick=()=>{$('#memory').value='';};
+  $('#remember').onclick=()=>{a.memory=$('#memory').value.trim();save();closeModal();renderTop();toast(a.memory?'已更新记忆':'已清空记忆');};
+};
+$('#historyBtn').onclick=()=>{
+  openModal('历史对话','<input id="historySearch" type="search" placeholder="搜索全部助手的对话标题和正文"><div id="history"></div>');
+  const show=()=>{
+    const q=$('#historySearch').value.trim().toLowerCase(), list=$('#history');
+    list.replaceChildren();
+    for(const c of state.conversations.filter(c=>matches(c,q)))conversationRow(c,list,true);
+    if(!list.childElementCount)list.innerHTML='<p class="note">'+(q?'未找到相关对话':'还没有对话。发送第一条消息后，对话会保存在这里。')+'</p>';
+  };
+  $('#historySearch').oninput=show;show();$('#historySearch').focus();
+};
+document.addEventListener('keydown', e=>{
+  if(e.isComposing)return;
+  if($('.crop-backdrop')){if(e.key==='Escape')$('.crop-backdrop').click();return;}
+  if(!$('#modalBackdrop').hidden){
+    if(e.key==='Escape')closeModal();
+    if(e.key==='Enter'&&e.target.id==='pmInput')$('#pmOk').click();
+    if(e.key==='Tab'){
+      const items=[...document.querySelectorAll('#modal button,#modal input,#modal textarea,#modal select,#modal a')].filter(x=>x.offsetWidth&&!x.disabled);
+      if(e.shiftKey&&document.activeElement===items[0]){e.preventDefault();items.at(-1).focus();}
+      else if(!e.shiftKey&&document.activeElement===items.at(-1)){e.preventDefault();items[0].focus();}
+    }
+    return;
+  }
+  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();toggleSide(true);$('#search').focus();}
+  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='n'){e.preventDefault();newConversation();}
+  if(e.key==='Escape'){document.body.classList.remove('drawer');}
 });
-
 (async () => {
   presets = await window.api.presets();
   try { account = await window.api.getAccount(); } catch { account = { current: null, users: [] }; }
   const saved = await window.api.getState();
   if (saved && saved.agents && saved.agents.length) {
     state = Object.assign(defaultState(), saved);
-    if (!state.freeChannelAdded && !state.agents.some(a => a.providerId === 'pollinations')) {
-      const fa = { id: uid(), groupId: state.groups[0].id, name: '免费助手（免Key直接用）', emoji: '🆓',
-        color: COLORS[5], systemPrompt: '你是 LilGree Agent 的免费助手，走免 Key 免费通道，回答简洁准确。免费通道两次请求需间隔约 45 秒、每天约 100 次；长期不限量可装本地 Ollama；更强模型可到设置里免费领 Gemini / Groq / OpenRouter 的 Key。',
-        providerId: 'pollinations', model: 'openai-fast', temperature: 0.7, toolsEnabled: false };
-      state.agents.unshift(fa); state.activeAgentId = fa.id; state.activeConvId = null;
-    }
-    if (!state.ui) state.ui = { accent: '#0a84ff', fontSize: 14, sidebarWidth: 296, compact: false,
-      bubbleStyle: 'rounded', wallpaper: 'none', themeMode: state.theme === 'dark' ? 'dark' : 'auto' };
-    state.freeChannelAdded = true; save();
   }
   renderAll();
 })();
@@ -897,7 +1033,7 @@ document.addEventListener('keydown', e => {
   const textOf = el => {
     let t = el.getAttribute('data-tip');
     if (!t && el.title) { t = el.title; el.setAttribute('data-tip', t); el.removeAttribute('title'); }
-    return t;
+    return t || el.getAttribute("aria-label") || el.textContent.trim();
   };
   const show = el => {
     const t = textOf(el); if (!t) return;
@@ -909,7 +1045,7 @@ document.addEventListener('keydown', e => {
     requestAnimationFrame(() => tip.classList.add('show'));
   };
   document.addEventListener('mousemove', e => {
-    const el = e.target.closest && e.target.closest('[data-tip],[title]');
+    const el = e.target.closest && e.target.closest('[data-tip],[title],button');
     if (!el || !textOf(el)) { hide(); return; }
     if (el !== current) { hide(); current = el; }
     clearTimeout(timer); tip.hidden = true; tip.classList.remove('show');

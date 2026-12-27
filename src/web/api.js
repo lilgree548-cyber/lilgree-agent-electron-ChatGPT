@@ -1,21 +1,28 @@
 'use strict';
 /* Web build: window.api shim with the same interface as Electron preload.
- * Everything stays in this browser: state/keys/accounts in localStorage,
+ * Everything stays in this browser: state/accounts in localStorage, keys in memory,
  * chat goes browser -> provider directly (Pollinations free / BYOK keys).
  * Keys are never uploaded to any LilGree server (there is none). */
 (function () {
-  const LS = { state: 'lilgree.state', keys: 'lilgree.keys', accounts: 'lilgree.accounts' };
+  const LS = { state: 'lilgree.chatgpt.state', keys: 'lilgree.chatgpt.keys', accounts: 'lilgree.chatgpt.accounts' };
   const read = (k, fb) => { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? fb; } catch { return fb; } };
   const write = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {
-    console.warn('localStorage full', e); } };
+    throw e; } };
+  const volatileKeys=new Map();
+  const profile=()=>loadAccounts().currentUserId||'guest';
   const P = window.LilGreeProviders;
+  window.addEventListener('storage',e=>{
+    if(e.key===LS.accounts&&JSON.parse(e.oldValue)?.currentUserId!==JSON.parse(e.newValue)?.currentUserId)location.reload();
+  });
   const handlers = new Set();
   const runs = new Map();
   const emit = ev => handlers.forEach(fn => fn(ev));
 
-  /* --- local accounts (SHA-256 salted hash in localStorage; desktop uses scrypt) --- */
+  /* --- local accounts (PBKDF2 in localStorage; desktop uses scrypt) --- */
   async function hashPw(salt, password) {
-    const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(salt + ':' + password));
+    const enc=new TextEncoder();
+    const key=await crypto.subtle.importKey('raw',enc.encode(password),'PBKDF2',false,['deriveBits']);
+    const buf=await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:enc.encode(salt),iterations:600000},key,256);
     return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
   }
   const loadAccounts = () => { const s = read(LS.accounts, null);
@@ -29,13 +36,6 @@
     users: s.users.map(pub) });
 
   /* --- web tools: calculator + time only (no local filesystem in browser) --- */
-  function calculate(expr) {
-    const s = String(expr || '').replace(/\^/g, '**');
-    if (!/^[0-9+\-*/().\s%*]+$/.test(s)) throw new Error('表达式不合法');
-    const v = Function('"use strict";return(' + s + ')')();
-    if (typeof v !== 'number' || !Number.isFinite(v)) throw new Error('计算结果无效');
-    return String(v);
-  }
   const webTools = [
     { name: 'calculator', description: '计算数学表达式', parameters: { type: 'object',
       properties: { expression: { type: 'string' } }, required: ['expression'] },
@@ -47,7 +47,7 @@
   async function runChat(req) {
     const { runId, providerId, model, baseUrl, systemPrompt, history, temperature, toolsEnabled, maxIterations } = req;
     const preset = P.PRESETS.find(p => p.id === providerId) || P.PRESETS[0];
-    const keys = read(LS.keys, {});
+    const keys = volatileKeys.get(profile())||{};
     const provider = P.createProvider(preset,
       { apiKey: keys[providerId] || '', baseUrl: baseUrl || preset.baseUrl, model });
     const controller = new AbortController(); runs.set(runId, controller);
@@ -93,11 +93,11 @@
 
   window.api = {
     isWeb: true,
-    getState: async () => read(LS.state, null),
-    saveState: async s => { write(LS.state, s); return true; },
+    getState: async () => read(LS.state+'.'+profile(),null),
+    saveState: async s => { write(LS.state+'.'+profile(),s); return true; },
     presets: async () => P.PRESETS,
-    getKeys: async () => ({ keys: read(LS.keys, {}), encrypted: false }),
-    saveKeys: async k => { write(LS.keys, k); return false; },
+    getKeys: async () => ({ keys: volatileKeys.get(profile())||{}, encrypted: false }),
+    saveKeys: async k => { volatileKeys.set(profile(),k); return false; },
     workspacePath: async () => '网页版无本地工作区（文件工具仅桌面版）',
     getAccount: async () => accountView(loadAccounts()),
     registerAccount: async ({ username, password, displayName }) => {

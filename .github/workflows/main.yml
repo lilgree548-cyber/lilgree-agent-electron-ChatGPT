@@ -1,36 +1,59 @@
-name: Release installers
+name: Build and verify LilGree
 on:
   push:
     tags: ["v*"]
   workflow_dispatch:
 permissions:
-  contents: write
+  contents: read
 jobs:
   build:
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
         include:
-          - os: windows-latest
-            script: dist:win
-          - os: macos-latest
-            script: dist:mac
+          - os: windows-2022
+            command: npm run dist:win
+          - os: macos-15
+            command: npx electron-builder --mac dmg --arm64 --publish never
+          - os: macos-15-intel
+            command: npx electron-builder --mac dmg --x64 --publish never
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 24
           cache: npm
       - run: npm ci
+      - run: npm run check
+      - run: npm run build:web
       - run: npm test
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - run: python scripts/make-icon.py
-      - run: npm run ${{ matrix.script }}
+      - run: ${{ matrix.command }}
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
+      - name: Verify DMG and launch packaged Mac app
+        if: runner.os == 'macOS'
+        run: |
+          hdiutil verify dist/*.dmg
+          app=$(find dist -maxdepth 2 -name '*.app' | head -1)
+          codesign --verify --deep --verbose "$app"
+          GREE_SCREENSHOT="$PWD/smoke.png" "$app/Contents/MacOS/LilGree Agent ChatGPT"
+          test -s smoke.png
+      - name: Launch packaged Windows app
+        if: runner.os == 'Windows'
+        run: |
+          $env:GREE_SCREENSHOT = "$PWD\smoke.png"
+          $proc = Start-Process -FilePath "dist\win-unpacked\LilGree Agent ChatGPT.exe" -Wait -PassThru
+          if ($proc.ExitCode -ne 0 -or !(Test-Path smoke.png)) { throw "App failed to start" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: smoke-${{ matrix.os }}
+          path: smoke.png
       - uses: actions/upload-artifact@v4
         with:
           name: installers-${{ matrix.os }}
@@ -39,20 +62,26 @@ jobs:
             dist/*.dmg
           if-no-files-found: error
   release:
+    if: github.ref_type == 'tag'
     needs: build
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           pattern: installers-*
           path: dist
           merge-multiple: true
-      - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || 'v0.3.0' }}
-          name: LilGree Agent ${{ github.ref_type == 'tag' && github.ref_name || 'v0.3.0' }}
-          files: |
-            dist/*.exe
-            dist/*.dmg
-          generate_release_notes: true
+      - name: Publish verified installers
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$GITHUB_REF_NAME" = "v$(node -p "require('./package.json').version")"
+          cd dist
+          test -f *-macOS-arm64.dmg
+          test -f *-macOS-x64.dmg
+          test -f *-Windows-x64.exe
+          sha256sum *.exe *.dmg > SHA256SUMS.txt
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "LilGree Agent ChatGPT · $GITHUB_REF_NAME" --notes-file ../RELEASE.md *.dmg *.exe SHA256SUMS.txt

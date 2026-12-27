@@ -2,92 +2,89 @@
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8">
-<meta name="description" content="LilGree Agent 网页版 — 免下载、免 Key 直接用，支持文件上传，多模型 AI Agent">
-<title>LilGree Agent 网页版</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src https: http://localhost:* http://127.0.0.1:*"><meta name="description"  content="LilGree Agent 网页版 — 免下载、免 Key 直接用，支持文件上传，多模型 AI Agent">
+<title>LilGree Agent ChatGPT</title>
+<link rel="icon" href="mark.svg">
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
 <div id="app">
   <aside id="sidebar">
-    <div class="brand"><div class="logo">L</div><div><div class="brand-name">LilGree Agent</div></div>
-      <button id="themeBtn" data-tip="切换明暗主题" class="icon-btn">◐</button></div>
-    <input id="search" data-tip="搜索分组、Agent 或对话（Ctrl/⌘+K）" type="search" placeholder="搜索分组 / Agent / 对话  (Ctrl+K)">
-    <div class="side-actions">
-      <button id="newAgentBtn" data-tip="新建 Agent：添加一个专属助手，可设人设、模型与工具" class="create-card create-agent" aria-label="新建 Agent">
-        <span class="create-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="M12 3.5l1.7 4.6 4.6 1.7-4.6 1.7L12 16.1l-1.7-4.6-4.6-1.7 4.6-1.7L12 3.5z"/><path d="M18.6 15.4l.8 2.1 2.1.8-2.1.8-.8 2.1-.8-2.1-2.1-.8 2.1-.8.8-2.1z"/></svg></span>
-        <span class="create-text"><span class="create-title">新建 Agent</span></span>
-      </button>
-      <button id="newGroupBtn" data-tip="新建分组：把 Agent 按工作、学习、生活整理" class="create-card create-group" aria-label="新建分组">
-        <span class="create-icon" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><rect x="3.5" y="4.5" width="7" height="7" rx="2.2"/><rect x="13.5" y="4.5" width="7" height="7" rx="2.2"/><rect x="3.5" y="14.5" width="7" height="7" rx="2.2"/><rect x="13.5" y="14.5" width="7" height="7" rx="3.5"/></svg></span>
-        <span class="create-text"><span class="create-title">新建分组</span></span>
-      </button>
+    <div class="brand"><img src="mark.svg" width="33" alt="">LilGree<button id="fold" data-icon="panel-left" data-tip="收起侧边栏"></button></div>
+    <button id="newChat" data-tip="与当前 Agent 开始新对话"><i data-icon="square-pen"></i>新对话<kbd data-key="N"></kbd></button>
+    <label class="search"><i data-icon="search"></i><input id="search" aria-label="搜索" type="search" placeholder="搜索助手和对话"><kbd data-key="K"></kbd></label>
+    <div class="shelf">我的 Agent<span class="sp"></span>
+      <button id="newGroupBtn" data-icon="folder-plus" data-tip="新建分组"></button>
+      <button id="newAgentBtn" data-icon="plus" data-tip="新建 Agent"></button>
     </div>
-    <nav id="tree"></nav>
+    <nav id="tree" aria-label="分组和对话"></nav>
     <div class="side-foot">
-      <button id="accountBtn" data-tip="账号：登录、切换或退出本地账号（数据只存本机）" class="account-card"></button>
-      <div class="side-bottom-row">
-        <div class="download-wrap">
-          <button id="downloadBtn" data-tip="下载桌面版：点击选择 Windows 或 macOS 版本" class="download-btn" aria-haspopup="menu" aria-expanded="false">
-            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3v10.2m0 0 3.8-3.8M12 13.2 8.2 9.4M4.5 16.5v2.2c0 1 .8 1.8 1.8 1.8h11.4c1 0 1.8-.8 1.8-1.8v-2.2"/></svg>
-            <span>下载桌面版</span><span class="download-chev" aria-hidden="true">›</span>
-          </button>
-          <div id="downloadMenu" class="download-menu" role="menu" hidden>
-            <a role="menuitem" data-tip="下载 Windows x64 安装包（.exe）" href="https://github.com/lilgree548-cyber/lilgree-agent-electron/releases/download/v0.3.0/LilGree-Agent-0.3.0-Windows-x64.exe" target="_blank" rel="noreferrer"><span class="dl-ico">🪟</span><span><strong>Windows</strong><small>x64 安装包 · .exe</small></span></a>
-            <a role="menuitem" data-tip="下载 macOS 通用安装包（Intel + Apple 芯片，.dmg）" href="https://github.com/lilgree548-cyber/lilgree-agent-electron/releases/download/v0.3.0/LilGree-Agent-0.3.0-macOS-universal.dmg" target="_blank" rel="noreferrer"><span class="dl-ico">🍎</span><span><strong>macOS</strong><small>Intel + Apple 芯片 · .dmg</small></span></a>
-            <div class="download-sep"></div>
-            <a role="menuitem" data-tip="查看全部版本与更新说明" href="https://github.com/lilgree548-cyber/lilgree-agent-electron/releases" target="_blank" rel="noreferrer"><span class="dl-ico">🏷️</span><span><strong>全部版本</strong><small>Releases 发布页</small></span></a>
-            <a role="menuitem" data-tip="打开 GitHub 仓库，查看源码" href="https://github.com/lilgree548-cyber/lilgree-agent-electron" target="_blank" rel="noreferrer"><span class="dl-ico">🐙</span><span><strong>GitHub 仓库</strong><small>源码与说明</small></span></a>
-          </div>
-        </div>
-        <button id="settingsBtn" data-tip="设置：外观自定义、供应商与 API Key、账号" class="settings-gear" aria-label="设置"><svg class="gear-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><g fill="currentColor"><rect x="10.65" y="1.9" width="2.7" height="4.6" rx="1.15"/><rect x="10.65" y="1.9" width="2.7" height="4.6" rx="1.15" transform="rotate(45 12 12)"/><rect x="10.65" y="1.9" width="2.7" height="4.6" rx="1.15" transform="rotate(90 12 12)"/><rect x="10.65" y="1.9" width="2.7" height="4.6" rx="1.15" transform="rotate(135 12 12)"/><rect x="10.65" y="1.9" width="2.7" height="4.6" rx="1.15" transform="rotate(180 12 12)"/><rect x="10.65" y="1.9" width="2.7" height="4.6" rx="1.15" transform="rotate(225 12 12)"/><rect x="10.65" y="1.9" width="2.7" height="4.6" rx="1.15" transform="rotate(270 12 12)"/><rect x="10.65" y="1.9" width="2.7" height="4.6" rx="1.15" transform="rotate(315 12 12)"/></g><circle cx="12" cy="12" r="5.9" fill="none" stroke="currentColor" stroke-width="2.5"/><circle cx="12" cy="12" r="1.9" fill="currentColor"/></svg></button>
+      <div class="download-wrap">
+        <button id="downloadBtn" data-tip="查看桌面安装包与项目源码" aria-haspopup="menu" aria-expanded="false"><i data-icon="monitor-down"></i>下载桌面版<span class="sp"></span><i data-icon="arrow-up-right"></i></button>
+        <div id="downloadMenu" class="download-menu" role="menu" hidden></div>
       </div>
+      <div class="profile"><button id="accountBtn"></button><button id="settingsBtn" data-tip="设置" data-icon="settings-2"></button></div>
     </div>
   </aside>
+  <button id="veil" aria-label="关闭导航"></button>
   <main id="main">
     <header id="topbar">
-      <div id="agentTitle" data-tip="当前 Agent 与对话"></div>
-      <div class="top-controls">
-        <button id="exportBtn" data-tip="导出当前对话为 Markdown 文件">导出</button>
-        <button id="topAccountBtn" data-tip="账号：登录、切换或退出本地账号" class="top-account"></button>
-      </div>
+      <button id="expand" data-icon="panel-left" data-tip="展开侧边栏"></button>
+      <button id="agentTitle" data-tip="编辑当前 Agent 的指令、记忆和模型"></button>
+      <span id="chatTitle"></span><span class="sp"></span>
+      <button id="phoneNew" data-icon="square-pen" data-tip="新对话"></button>
+      <button id="historyBtn" data-tip="历史对话" data-icon="history"></button>
+      <button id="exportBtn" data-tip="导出当前对话为 Markdown" data-icon="share"></button>
+      <button id="themeBtn" data-tip="切换明暗主题" data-icon="moon"></button>
     </header>
-    <section id="messages"></section>
-    <div id="composer">
-      <div class="composer-box" id="composerBox">
-        <div id="attachChips" hidden></div>
-        <textarea id="input" data-tip="输入消息：Enter 发送，Shift+Enter 换行；可拖放或粘贴文件/图片" rows="2" placeholder="给 Agent 发消息…（可拖放 / 粘贴图片和文件）"></textarea>
-        <div class="composer-bar">
-          <span class="attach-wrap">
-            <button id="attachBtn" data-tip="上传文件或图片：也可拖放或粘贴，最多 5 个" class="attach-btn" aria-label="上传文件或图片" aria-haspopup="menu" aria-expanded="false">＋</button>
-            <span id="attachMenu" class="attach-menu" role="menu" hidden>
-              <button id="uploadFileBtn" data-tip="上传文件：PDF、文本、代码、CSV、JSON 等" role="menuitem">📄 上传文件</button>
-              <button id="uploadImageBtn" data-tip="上传图片：PNG、JPG、WebP、GIF（看图需多模态模型）" role="menuitem">🖼 上传图片</button>
+    <div id="area">
+      <section id="welcome">
+        <canvas id="scene" width="1600" height="380" aria-hidden="true"></canvas>
+        <h1 id="greeting"></h1>
+      </section>
+      <section id="messages" aria-label="对话" role="log"></section>
+      <div id="composer">
+        <div class="composer-box" id="composerBox">
+          <div id="attachChips" hidden></div>
+          <textarea id="input" aria-label="消息" data-tip="Enter 发送，Shift + Enter 换行。可拖入或粘贴图片和文件" rows="2" placeholder="输入你的问题，或拖入文件…"></textarea>
+          <div class="composer-bar">
+            <span class="attach-wrap">
+              <button id="attachBtn" data-icon="plus" data-tip="添加文件或图片，最多 5 个" aria-haspopup="menu" aria-expanded="false"></button>
+              <span id="attachMenu" class="attach-menu" role="menu" hidden>
+                <button id="uploadFileBtn" data-tip="PDF、文本、代码、CSV、JSON 等" role="menuitem"><i data-icon="file-text"></i>上传文件</button>
+                <button id="uploadImageBtn" data-tip="PNG、JPG、WebP、GIF，需支持图片的模型" role="menuitem"><i data-icon="image"></i>上传图片</button>
+              </span>
             </span>
-          </span>
-          <input id="fileInput" type="file" multiple hidden
-            accept=".pdf,.txt,.md,.csv,.tsv,.json,.xml,.html,.css,.js,.ts,.py,.java,.c,.cpp,.go,.rs,.sh,.yml,.yaml,.toml,.log,.sql">
-          <input id="imageInput" type="file" multiple hidden accept="image/png,image/jpeg,image/webp,image/gif">
-          <button id="modelPickerBtn" data-tip="选择大模型：厂商 → 模型 → API Key；免费领取有专门通道" class="model-picker" aria-haspopup="dialog"></button>
-          <span class="sp"></span>
-          <button id="stopBtn" data-tip="停止生成" class="danger" hidden>停止</button>
-          <button id="sendBtn" data-tip="发送消息（Enter 发送，Shift+Enter 换行）" class="primary send-round">↑</button>
+            <input id="fileInput" type="file" multiple hidden accept=".pdf,.txt,.md,.csv,.tsv,.json,.xml,.html,.css,.js,.ts,.py,.java,.c,.cpp,.go,.rs,.sh,.yml,.yaml,.toml,.log,.sql">
+            <input id="imageInput" type="file" multiple hidden accept="image/png,image/jpeg,image/webp,image/gif">
+            <button id="modelPickerBtn" aria-haspopup="dialog"></button>
+            <span class="sp"></span>
+            <button id="memoryBtn" data-tip="管理当前 Agent 的长期记忆" data-icon="brain"></button>
+            <button id="stopBtn" data-tip="停止生成" data-icon="square" hidden></button>
+            <button id="sendBtn" data-tip="发送消息 (Enter)" data-icon="arrow-up"></button>
+          </div>
         </div>
+        <div id="starters"></div>
       </div>
     </div>
+    <footer id="footnote"></footer>
   </main>
 </div>
-
 <div id="modalBackdrop" hidden>
-  <div id="modal" role="dialog" aria-modal="true">
-    <div class="modal-head"><h2 id="modalTitle"></h2><button id="modalClose" data-tip="关闭窗口（Esc）" class="icon-btn">✕</button></div>
+  <div id="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+    <div class="modal-head"><h2 id="modalTitle"></h2><button id="modalClose" data-icon="x" data-tip="关闭窗口 (Esc)" class="icon-btn"></button></div>
     <div id="modalBody"></div>
   </div>
 </div>
 <div id="dropOverlay" hidden><div>松开添加附件<br><small>图片 / PDF / 文本 / 代码，最多 5 个</small></div></div>
-<div id="toast" hidden></div>
+<div id="toast" role="status" hidden></div>
 <script src="attachments.js"></script>
 <script src="providers.js"></script>
+<script src="calculate.js"></script>
 <script src="api.js"></script>
+<script src="icons.js"></script>
+<script src="studio.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

@@ -232,3 +232,36 @@ test('web build exists and reuses renderer', () => {
   const html = fs.readFileSync(path.join(__dirname, '..', 'web', 'index.html'), 'utf8');
   assert.match(html, /api\.js/); assert.match(html, /attachBtn/);
 });
+
+test('desktop tools refuse unapproved reads and URL requests', async () => {
+  const workspaceDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lg-test-'));
+  const tools=createTools({workspaceDir,approve:async()=>false,fetchImpl:()=>assert.fail('network')});
+  const run=(name,args)=>tools.find(t=>t.name===name).run(args);
+  await assert.rejects(run('file_read',{path:'test.txt'}),/拒绝/);
+  await assert.rejects(run('web_fetch',{url:'https://example.org'}),/拒绝/);
+});
+
+test('limited free channel never forwards image data to fallback', async () => {
+  const requests=[];
+  const fetch=async (url,opts)=>{
+    requests.push(JSON.parse(opts.body));
+    return requests.length===1 ? new Response('',{status:429}) :
+      new Response('data: {"choices":[{"delta":{"content":"ok"}}]}\n\n');
+  };
+  const provider=createProvider(PRESETS[0],{},{fetch});
+  const reply=await provider.chat({messages:[{role:'user',content:'hello',attachments:[
+    {kind:'image',dataUrl:'data:image/png;base64,QUJD',mime:'image/png'}]}],tools:[]});
+  assert.equal(reply.content,'ok');
+  assert.equal(requests.length,2);
+  assert.doesNotMatch(JSON.stringify(requests),/base64/);
+});
+
+test('both static distributions match the app and include every script',()=>{
+  for(const dest of ['docs','web']){
+    const html=fs.readFileSync(dest+'/index.html','utf8');
+    for(const [,script] of html.matchAll(/<script src="([^"]+)"/g))assert.ok(fs.existsSync(dest+'/'+script));
+    for(const f of ['app.js','studio.js','icons.js','styles.css','mark.svg'])
+      assert.equal(fs.readFileSync(dest+'/'+f,'utf8'),fs.readFileSync('src/renderer/'+f,'utf8'));
+    assert.ok(html.includes('Content-Security-Policy'));
+  }
+});
